@@ -1,8 +1,8 @@
-// 育成の確認用：1年分を自動で回して、能力の伸びを見る。
-// 進め方：選手の体力の平均が下がったら休む。それ以外は手札の1枚目を使う。分かれ道は上の道。
+// 育成の確認用：1年分を自動で回して、能力の伸びと体力を見る（能力の伸びは、4月1日にいた部員で数える。入学式の新入生は除く）。
+// 進め方：選手の体力の平均が45を切っていて休養カードがあれば使う。それ以外は練習のカード。分かれ道は上の道。
 //   npx tsx scripts/grow-year.ts [種の数]
 
-import { Season, finishStep, useQuickBouts } from '../src/grow/season';
+import { Season, autoCard, finishStep, useQuickBouts } from '../src/grow/season';
 import { EQUIPMENT } from '../src/grow/practice';
 import { MONEY } from '../src/grow/constants';
 import { makeBench, makeTeam } from '../src/sim/sample';
@@ -21,10 +21,10 @@ function squad(seed: number): Squad {
   return { players: [...t.rotation.map(s => s.player), t.libero!, ...makeBench(seed, 'A', 'male', 45)], captainId: null };
 }
 
-interface Result { gain: Record<TrainKey, number[]>; focusGain: number[]; otherGain: number[]; total: number[]; rests: number; gym: number; money: number; cond: number[] }
+interface Result { energy: number[]; gain: Record<TrainKey, number[]>; focusGain: number[]; otherGain: number[]; total: number[]; rests: number; gym: number; money: number; cond: number[] }
 
 function run(focus: boolean, buy: boolean): Result {
-  const r: Result = { gain: Object.fromEntries(KEYS.map(k => [k, []])) as unknown as Record<TrainKey, number[]>, focusGain: [], otherGain: [], total: [], rests: 0, gym: 0, money: 0, cond: [0, 0, 0, 0, 0] };
+  const r: Result = { energy: [], gain: Object.fromEntries(KEYS.map(k => [k, []])) as unknown as Record<TrainKey, number[]>, focusGain: [], otherGain: [], total: [], rests: 0, gym: 0, money: 0, cond: [0, 0, 0, 0, 0] };
   for (let seed = 1; seed <= SEEDS; seed++) {
     const sq = squad(seed);
     if (focus) for (const p of sq.players) p.practice.focus = FOCUS[p.practice.position];
@@ -38,8 +38,12 @@ function run(focus: boolean, buy: boolean): Result {
     }
     let guard = 0;
     while (!s.over && guard++ < 1000) {
-      const avg = sq.players.reduce((a, p) => a + p.energy, 0) / sq.players.length;
-      finishStep(s, avg < 45 ? (r.rests++, s.rest()) : s.useCard(s.firstUsable()));
+      const ci = autoCard(s);
+      if (s.hand[ci].special === 'rest') r.rests += s.hand[ci].days;
+      const before = s.day;
+      finishStep(s, s.useCard(ci));
+      // 体力：進んだ日数の分だけ、全員の体力を数える（引退した選手は除く）
+      for (const p of sq.players) if (!p.retired) for (let d = before; d < s.day; d++) { r.energy.push(p.energy); }
       while (s.pending) s.choose(0);
       if (s.skillOffer) s.answerSkill(null);
       while (s.pendingMatch) { s.playMatch(); while (s.pending) s.choose(0); if (s.skillOffer) s.answerSkill(null); }
@@ -47,7 +51,7 @@ function run(focus: boolean, buy: boolean): Result {
         if (s.matchInvite) s.answerInvite(true);
       for (const p of sq.players) r.cond[p.condition + 2]++;
     }
-    for (const p of sq.players) {
+    for (const p of sq.players.filter(x => before.has(x.id))) {
       const b = before.get(p.id)!;
       r.total.push(KEYS.reduce((a, k) => a + p[k] - b[k], 0));
       for (const k of KEYS) {
@@ -72,6 +76,8 @@ for (const [label, focus, buy] of [['おまかせ・機材なし', false, false]
   console.log(`能力ごとの伸び（平均）：${KEYS.map(k => `${NAME[k]} +${mean(r.gain[k]).toFixed(1)}`).join('、')}`);
   if (focus) console.log(`指示した能力 +${mean(r.focusGain).toFixed(1)}（最大 +${Math.max(...r.focusGain)}）、ほかの能力 +${mean(r.otherGain).toFixed(1)}`);
   const total = r.cond.reduce((a, b) => a + b, 0);
-  console.log(`休んだ日 ${(r.rests / SEEDS).toFixed(0)}日/年、体育館レベル ${r.gym.toFixed(1)}、残ったお金 ${Math.round(r.money)}円`);
+  const e = r.energy;
+  console.log(`体力：平均 ${mean(e).toFixed(0)}、50未満（練習の伸びが落ちる）の日 ${(100 * e.filter(v => v < 50).length / e.length).toFixed(0)}%、25未満 ${(100 * e.filter(v => v < 25).length / e.length).toFixed(0)}%、0 ${(100 * e.filter(v => v <= 0).length / e.length).toFixed(0)}%`);
+  console.log(`休養カードで休んだ日 ${(r.rests / SEEDS).toFixed(0)}日/年、体育館レベル ${r.gym.toFixed(1)}、残ったお金 ${Math.round(r.money)}円`);
   console.log(`調子の割合：絶不調 ${(100 * r.cond[0] / total).toFixed(0)}%・不調 ${(100 * r.cond[1] / total).toFixed(0)}%・普通 ${(100 * r.cond[2] / total).toFixed(0)}%・好調 ${(100 * r.cond[3] / total).toFixed(0)}%・絶好調 ${(100 * r.cond[4] / total).toFixed(0)}%`);
 }

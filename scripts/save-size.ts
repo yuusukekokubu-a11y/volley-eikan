@@ -6,7 +6,7 @@
 import { Career } from '../src/grow/career';
 import { enroll } from '../src/grow/roster';
 import { serialize } from '../src/grow/save';
-import { finishStep, useQuickBouts } from '../src/grow/season';
+import { autoCard, finishStep, useQuickBouts } from '../src/grow/season';
 import { Rng } from '../src/sim/rng';
 import type { Squad } from '../src/sim/types';
 useQuickBouts();
@@ -34,8 +34,7 @@ for (let y = 1; y <= YEARS; y++) {
     if (s.matchChoices) { s.chooseMatch(0); continue; }
     if (s.matchInvite) { s.answerInvite(true); continue; }
     if (s.pendingMatch) { s.playMatch(); continue; }
-    const avg = s.squad.players.reduce((a, p) => a + p.energy, 0) / s.squad.players.length;
-    finishStep(s, avg < 45 ? s.rest() : s.useCard(s.firstUsable()));
+    finishStep(s, s.useCard(autoCard(s)));
   }
   if ([1, 5, 10, 20, 30, 40, 50, YEARS].includes(y)) {
     const text = serialize(c);

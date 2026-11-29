@@ -4,7 +4,7 @@
 
 import type { Rng } from '../sim/rng';
 import type { TrainKey } from '../sim/types';
-import { HAND, INSTRUCTION_CARD_CHANCE, PRACTICE_MATCH } from './constants';
+import { HAND, INSTRUCTION_CARD_CHANCE, PRACTICE_MATCH, REST_CARD_CHANCE } from './constants';
 
 /** 機材：なし・下位・上位 */
 export type Equipment = 'none' | 'basic' | 'advanced';
@@ -57,9 +57,10 @@ export interface Card {
   practiceId: string;
   /**
    * 練習以外のカード（進まない、練習もしない）。instruction＝練習指示カード（使うと練習指示を変えられる）、
-   * matchOffer＝練習試合申し込みカード（使うと3校から相手を選び、次の土曜日に練習試合）
+   * matchOffer＝練習試合申し込みカード（使うと3校から相手を選び、次の土曜日に練習試合）。
+   * rest＝休養カード（書いてある日数だけ進み、その間は練習せず全員の体力が回復する）
    */
-  special?: 'instruction' | 'matchOffer';
+  special?: 'instruction' | 'matchOffer' | 'rest';
 }
 
 /**
@@ -87,6 +88,7 @@ export function drawCard(rng: Rng, policy: TeamPolicy, owned: string[] = [], onl
   if (!onlyPractice) {
     if (rng.chance(INSTRUCTION_CARD_CHANCE)) return { days: 0, practiceId: '', special: 'instruction' };
     if (rng.chance(PRACTICE_MATCH.cardChance)) return { days: 0, practiceId: '', special: 'matchOffer' };
+    if (rng.chance(REST_CARD_CHANCE)) return { days: HAND.minDays + Math.min(HAND.maxDays - HAND.minDays, Math.floor(rng.range(0, HAND.maxDays - HAND.minDays + 1))), practiceId: '', special: 'rest' };
   }
   const fav = new Set(POLICY[policy].abilities);
   const pool = PRACTICES.filter(p => p.kind === 'efficient' ? efficientReady(p.id, policy, owned) : p.equipment === 'none' || owned.includes(p.id));

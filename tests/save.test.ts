@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Career } from '../src/grow/career';
 import { enroll } from '../src/grow/roster';
 import { clearSave, deserialize, loadFrom, MIGRATIONS, SAVE_VERSION, saveTo, serialize, type Store } from '../src/grow/save';
-import { finishStep, useQuickBouts, type Season } from '../src/grow/season';
+import { autoCard, finishStep, useQuickBouts, type Season } from '../src/grow/season';
 import { Rng } from '../src/sim/rng';
 import type { Squad } from '../src/sim/types';
 useQuickBouts();
@@ -23,8 +23,7 @@ function act(s: Season) {
   if (s.matchInvite) { s.answerInvite(true); return; }
   if (s.pendingMatch) { s.playMatch(); return; }
   if (s.paused) { s.resume(); return; }
-  const avg = s.squad.players.reduce((a, p) => a + p.energy, 0) / s.squad.players.length;
-  finishStep(s, avg < 45 ? s.rest() : s.useCard(s.firstUsable()));
+  finishStep(s, s.useCard(autoCard(s)));
 }
 
 function run(c: Career, n: number) {

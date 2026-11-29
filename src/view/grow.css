@@ -60,3 +60,14 @@ button:disabled { opacity: 0.35; }
 .bracket .own { color: #ffd35a; font-weight: 800; }
 .bracket .lost { opacity: 0.45; }
 #modalBox textarea { width: 100%; background: #1d2733; color: var(--text); border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; }
+.cell { position: relative; }
+.cell { flex-direction: column; }
+.cell .tag { display: block; white-space: nowrap; font-size: 8px; font-weight: 900; color: #111; }
+.cell.pass { filter: brightness(0.6) saturate(0.7); }
+.cell.pause { outline: 2px dashed #fff; outline-offset: -2px; }
+.cell.land { box-shadow: 0 0 0 3px #ffd35a, 0 0 14px 3px #ffd35a; transform: translateY(-3px); z-index: 1; animation: land 1.1s ease-in-out infinite; }
+@keyframes land { 50% { box-shadow: 0 0 0 3px #ffd35a, 0 0 4px 1px #ffd35a; } }
+#road { padding: 4px 2px; }
+#hand button.sel { outline: 3px solid #ffd35a; transform: translateY(-4px); }
+#hand button.restCard { background: #2b5a3e; }
+#go:not(:disabled) { background: var(--on); }

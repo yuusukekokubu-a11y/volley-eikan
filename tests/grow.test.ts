@@ -7,6 +7,7 @@ import { applyEffects, injuryChance } from '../src/grow/events';
 import { pickEvent, type EventDef } from '../src/grow/events';
 import { Season, finishStep } from '../src/grow/season';
 import { Rng } from '../src/sim/rng';
+import { drawCard } from '../src/grow/cards';
 import { makeBench, makeTeam } from '../src/sim/sample';
 import type { Squad } from '../src/sim/types';
 
@@ -132,16 +133,23 @@ describe('双六の進行', () => {
     expect(asked).toBe(true);
   });
 
-  it('育成用の体力：練習で減り、休みで回復する。練習できなくなる怪我の状態はない', () => {
+  it('育成用の体力：練習で減り、休養カードで回復する。休むボタン（いつでも1日だけ進む）はない。練習できなくなる怪我の状態はない', () => {
     const sq = squad();
     const s = new Season({ seed: 7, squad: sq, events: [] });
     const p = sq.players[0];
     const before = p.energy;
-    finishStep(s, s.useCard(s.firstUsable()));
+    s.hand[0] = { days: 2, practiceId: 'dash' };
+    finishStep(s, s.useCard(0));
     expect(p.energy).toBeLessThan(before);
     const low = p.energy;
-    s.rest();
+    s.hand[0] = { days: 3, practiceId: '', special: 'rest' };
+    const day = s.day;
+    const r = finishStep(s, s.useCard(0));
     expect(p.energy).toBeGreaterThan(low);
+    // 休養の間は練習しない（練習のお知らせが出ない）
+    expect(r.notes.some(n => /を\d+日$/.test(n))).toBe(false);
+    expect(s.day).toBeGreaterThan(day);
+    expect('rest' in s).toBe(false);
     expect('injuryDays' in p).toBe(false);
   });
 
@@ -150,9 +158,12 @@ describe('双六の進行', () => {
     const s = new Season({ seed: 9, squad: squad(), events: [], onPractice: (pr, days, mul) => calls.push({ id: pr.id, days, mul }) });
     let yellow = false;
     for (let i = 0; i < 150 && !yellow && !s.over; i++) {
-      const card = s.hand[s.firstUsable()];
+      // 練習のカード（休養・練習指示などは練習しないので除く）
+      const ci = s.hand.findIndex(c => !c.special);
+      if (ci < 0) { finishStep(s, s.useCard(s.firstUsable())); while (s.pendingMatch) s.playMatch(); continue; }
+      const card = s.hand[ci];
       calls.length = 0;
-      const r = finishStep(s, s.useCard(s.firstUsable()));
+      const r = finishStep(s, s.useCard(ci));
       if (card.special) { if (s.matchChoices) s.chooseMatch(0); continue; }
       expect(calls[0].id).toBe(card.practiceId);
       if (r.panel?.kind === 'yellow') {
@@ -238,5 +249,44 @@ describe('怪我（イベントの効果）', () => {
     expect(p.condition).toBe(-1);
     applyEffects([{ kind: 'injury', chance: 0, abilities: { power: -2 } }], w, p.id, new Rng(1));
     expect(p.power).toBe(58);
+  });
+});
+
+describe('止まるマスの見通しと休養カード', () => {
+  it('見通しは実際に進んだ結果と一致する（大会・月初めの一時停止・分かれ道を含む）', () => {
+    let pauses = 0, branches = 0, tours = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const s = new Season({ seed, squad: squad(), events: [] });
+      for (let k = 0; k < 400 && !s.over; k++) {
+        while (s.pendingMatch) { s.playMatch(); if (s.skillOffer) s.answerSkill(null); }
+        while (s.pending) s.choose(0);
+        if (s.skillOffer) s.answerSkill(null);
+        if (s.matchChoices) s.chooseMatch(0);
+        if (s.matchInvite) s.answerInvite(false);
+        if (s.over) break;
+        const i = s.firstUsable();
+        const pv = s.preview(i);
+        const r = finishStep(s, s.useCard(i), 1);
+        if (!pv) continue;
+        expect(s.day).toBe(pv.land);
+        if (pv.lanes.length === 2) { branches++; expect(pv.lanes).toContain(s.lane); }
+        if (pv.pauses.length) pauses++;
+        if (pv.reason === 'tournament') { tours++; expect(s.panelAt(s.day).kind).toBe('fixed'); }
+        expect(r.moved).toBeGreaterThan(0);
+      }
+    }
+    expect(pauses).toBeGreaterThan(0);
+    expect(branches).toBeGreaterThan(0);
+    expect(tours).toBeGreaterThan(0);
+  });
+
+  it('休養カード：進む日数は1〜5で、合宿中は出ない', () => {
+    const rng = new Rng(3);
+    const rests = Array.from({ length: 4000 }, () => drawCard(rng, 'all', [])).filter(c => c.special === 'rest');
+    expect(rests.length).toBeGreaterThan(400);
+    expect(Math.min(...rests.map(c => c.days))).toBe(1);
+    expect(Math.max(...rests.map(c => c.days))).toBe(5);
+    const camp = Array.from({ length: 4000 }, () => drawCard(rng, 'all', [], true));
+    expect(camp.some(c => c.special)).toBe(false);
   });
 });

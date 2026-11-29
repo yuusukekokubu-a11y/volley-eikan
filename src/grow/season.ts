@@ -139,6 +139,19 @@ export interface ScheduledMatch {
   via: 'card' | 'invite' | 'manager';
 }
 
+/** 止まるマスの見通し（preview の結果） */
+export interface LandingPreview {
+  /** 通る日（止まる日は含まない） */
+  pass: number[];
+  /** 止まる日と、その日の道（分かれ道で道がまだ決まっていなければ両方） */
+  land: number;
+  lanes: number[];
+  /** 月初めで一時停止する日（練習指示を変えてから続きを進む） */
+  pauses: number[];
+  /** 止まる理由：書いてある日数／大会で止まる／練習試合・大会の次の回戦の日 */
+  reason: 'days' | 'tournament' | 'match';
+}
+
 /** 1年度分のセーブする形（盤面も保存する。作り方を後で直しても、古いセーブの盤面は変わらない） */
 export interface SeasonData {
   seed: number;
@@ -419,6 +432,11 @@ export class Season {
       this.practiceOpen = true;
       return { moved: 0, practiceOpen: true, notes: ['練習指示カード：練習指示を変えられます'] };
     }
+    if (card.special === 'rest') {
+      // 休養：書いてある日数だけ進み、その間は練習しないで体力が回復する
+      this.practiceOpen = false;
+      return this.move(card.days, null);
+    }
     if (card.special === 'matchOffer') {
       this.matchChoices = Array.from({ length: PRACTICE_MATCH.candidates }, () => this.makeOpponent());
       return { moved: 0, matchChoices: this.matchChoices, notes: ['練習試合申し込みカード'], messages: [{ text: TEXTS.matchAsk }] };
@@ -448,13 +466,6 @@ export class Season {
     const v = kind === 'practice' ? MONEY.winPractice : Math.round(MONEY.winTournament * Math.pow(MONEY.roundMul, round - 1));
     this.money += v;
     return v;
-  }
-
-  /** 休む：1日進み、練習をしないで全員の体力を回復する */
-  rest(): StepResult {
-    this.ready();
-    this.practiceOpen = false;
-    return this.move(1, null);
   }
 
   /** 分かれ道で、通る道を選んで続きを進む */
@@ -955,6 +966,39 @@ export class Season {
     return ev;
   }
 
+  // ---------------- 止まるマスの見通し ----------------
+
+  /**
+   * 手札の i 枚目を使ったら、どこを通ってどこに止まるか（状態は変えない）。仮の画面で止まるマスを光らせる用。
+   * 分かれ道の道をまだ選んでいない時は、止まるマスを両方の道で返す（lanes が [0, 1]）。
+   * 月初めを通り過ぎる時は一時停止する日（pauses）も返す。進まないカード（練習指示・練習試合申し込み）は null
+   */
+  preview(i: number): LandingPreview | null {
+    const card = this.hand[i];
+    if (!card || card.special === 'instruction' || card.special === 'matchOffer') return null;
+    const pass: number[] = [];
+    const pauses: number[] = [];
+    let d = this.day;
+    let lane: number | null = this.lane;
+    let left = card.days;
+    let reason: LandingPreview['reason'] = 'days';
+    while (left > 0 && d < DAYS_IN_YEAR - 1) {
+      // 1本の道から分かれ道に入る：道はまだ決まっていない
+      if (this.board[d + 1].lanes.length > 1 && this.board[d].lanes.length === 1) lane = null;
+      d++;
+      if (this.board[d].lanes.length === 1) lane = 0;
+      left--;
+      const here = this.board[d].lanes[Math.min(lane ?? 0, this.board[d].lanes.length - 1)];
+      const stop = here.kind === 'fixed' && this.stopsAt(here.fixedId!);
+      if (stop) { reason = 'tournament'; break; }
+      if (this.scheduledMatch?.day === d || this.tournamentDay === d) { reason = 'match'; break; }
+      if (dateOf(d).day === 1 && left > 0) pauses.push(d);
+      if (left > 0) pass.push(d);
+    }
+    const lanes = this.board[d].lanes.length === 1 ? [0] : lane === null ? [0, 1] : [lane];
+    return { pass, land: d, lanes, pauses, reason };
+  }
+
   // ---------------- セーブ ----------------
 
   toData(): SeasonData {
@@ -1017,3 +1061,16 @@ export function finishStep(s: Season, r: StepResult, lane: 0 | 1 = 0): StepResul
   }
   return { ...r, moved, notes, ...(messages.length ? { messages } : {}) };
 }
+
+/**
+ * 確認用スクリプト・テストの進め方：体力の平均が restBelow を切っていて休養カードがあれば使う。
+ * それ以外は、使える練習のカード（なければ使える最初のカード）
+ */
+export function autoCard(s: Season, restBelow = 45): number {
+  const avg = s.squad.players.reduce((a, p) => a + p.energy, 0) / Math.max(1, s.squad.players.length);
+  const rest = s.hand.findIndex(c => c.special === 'rest');
+  if (avg < restBelow && rest >= 0) return rest;
+  const practice = s.hand.findIndex(c => !c.special && s.canUse(c));
+  return practice >= 0 ? practice : s.firstUsable();
+}
+

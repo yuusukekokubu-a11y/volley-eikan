@@ -9,7 +9,7 @@ import { EQUIPMENT } from '../src/grow/practice';
 import { MONEY, REPUTATION, ROUND_NAMES } from '../src/grow/constants';
 import { rankOf } from '../src/grow/reputation';
 import { enroll } from '../src/grow/roster';
-import { finishStep } from '../src/grow/season';
+import { autoCard, finishStep } from '../src/grow/season';
 import { Rng } from '../src/sim/rng';
 import type { Role, Squad, TrainKey } from '../src/sim/types';
 
@@ -40,8 +40,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     let guard = 0;
     while (!s.over && guard++ < 2000) {
       if (s.practiceOpen) for (const p of s.squad.players) if (!p.retired && p.practice.focus === 'auto') s.setPractice(p.id, { focus: FOCUS[p.practice.position] });
-      const avg = s.squad.players.reduce((a, p) => a + p.energy, 0) / Math.max(1, s.squad.players.length);
-      finishStep(s, avg < 45 ? s.rest() : s.useCard(s.firstUsable()));
+      finishStep(s, s.useCard(autoCard(s)));
       for (let k = 0; k < 20 && (s.pending || s.pendingMatch || s.matchChoices || s.matchInvite || s.skillOffer); k++) {
         while (s.pending) s.choose(0);
         if (s.skillOffer) s.answerSkill(null);
