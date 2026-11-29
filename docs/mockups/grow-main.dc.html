@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>F 部室のホワイトボード風</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yomogi&amp;family=Zen+Maru+Gothic:wght@500;700;900&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1f4fb8}a:hover{color:#143580}
+</style>
+</helmet>
+<div style="width: 844px; height: 390px; box-sizing: border-box; background: #b9bec6; padding: 8px; font-family: 'Yomogi', sans-serif; overflow: hidden">
+  <div style="position: relative; width: 100%; height: 100%; box-sizing: border-box; background: #fbfcfd; border-radius: 3px; box-shadow: inset 0 0 0 2px #e3e6ea; color: #1c2230; padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 6px">
+    <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; overflow: hidden">
+      <div style="position: absolute; left: 380px; top: 46px; width: 260px; height: 40px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(120,130,150,0.13) 0%, rgba(120,130,150,0.05) 55%, rgba(120,130,150,0) 72%); transform: rotate(-4deg)"></div>
+      <div style="position: absolute; left: 590px; top: 48px; font-size: 22px; color: rgba(31,79,184,0.10); transform: rotate(-3deg); white-space: nowrap">ミーティング 17時〜</div>
+      <div style="position: absolute; left: 24px; top: 186px; width: 180px; height: 26px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(120,130,150,0.12) 0%, rgba(120,130,150,0) 70%)"></div>
+      <div style="position: absolute; right: 30px; top: 182px; font-size: 18px; color: rgba(214,58,48,0.10); transform: rotate(5deg); white-space: nowrap">目標 県ベスト8!!</div>
+      <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 18px; background: linear-gradient(0deg, rgba(150,158,170,0.18), rgba(150,158,170,0))"></div>
+      <div style="position: absolute; left: 470px; top: 8px; width: 120px; height: 3px; background: rgba(28,34,48,0.06); transform: rotate(-8deg)"></div>
+      <div style="position: absolute; left: 480px; top: 15px; width: 90px; height: 3px; background: rgba(28,34,48,0.05); transform: rotate(-6deg)"></div>
+    </div>
+    <div style="position: relative; display: flex; align-items: center; gap: 14px">
+      <span style="font-size: 24px; color: #1f4fb8">9/12(金)</span>
+      <span style="font-size: 14px; color: #5b6272">1年目</span>
+      <span style="font-size: 15px">お金 <span style="font-size: 19px">12.4万</span></span>
+      <span style="font-size: 15px">評判 <span style="font-size: 19px">弱小</span></span>
+      <span style="font-size: 15px">体育館 <span style="font-size: 19px">Lv3</span></span>
+      <span style="font-size: 15px">体力 <span style="font-size: 19px; color: #1d8a45">68</span></span>
+      <div style="flex-grow: 1"></div>
+      <button style="height: 40px; padding: 0 14px; border-radius: 20px; border: none; background: #1c2230; color: #fff; font-family: 'Zen Maru Gothic', sans-serif; font-size: 13px; font-weight: 700">部員</button>
+      <button style="height: 40px; padding: 0 14px; border-radius: 20px; border: none; background: #1c2230; color: #fff; font-family: 'Zen Maru Gothic', sans-serif; font-size: 13px; font-weight: 700">メニュー</button>
+    </div>
+
+    <div style="display: flex; align-items: baseline; gap: 10px">
+      <span style="font-size: 17px; border-bottom: 2px solid #d63a30">今週の予定</span>
+      <span style="font-size: 14px; color: #5b6272">「対人パス 5」→ <span style="color: #d63a30">9/17</span> に止まる</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); border: 2px solid #1c2230; border-radius: 2px">
+      <sc-for list="{{ road }}" as="t" hint-placeholder-count="12">
+        <div style="{{ t.cell }}">
+          <span style="font-size: 14px">{{ t.date }}</span>
+          <div style="{{ t.chip }}">{{ t.mark }}</div>
+          <span style="{{ t.tag }}">{{ t.label }}</span>
+        </div>
+      </sc-for>
+    </div>
+    <div style="font-size: 13px; color: #5b6272; display: flex; gap: 16px">
+      <span>9/11 練習試合 西浜高校に 2-1 で勝ち！</span>
+      <span>9/10 みんなのやる気UP</span>
+    </div>
+
+    <div style="flex-grow: 1"></div>
+    <div style="display: flex; gap: 10px; align-items: flex-end">
+      <sc-for list="{{ cards }}" as="c" hint-placeholder-count="5">
+        <button style="{{ c.box }}">
+          <span style="{{ c.clip }}"></span>
+          <span style="font-family: 'Zen Maru Gothic', sans-serif; font-size: 26px; font-weight: 900; line-height: 1; color: {{ c.numColor }}">{{ c.days }}</span>
+          <span style="font-family: 'Zen Maru Gothic', sans-serif; font-size: 13px; font-weight: 700">{{ c.name }}</span>
+          <span style="font-family: 'Zen Maru Gothic', sans-serif; font-size: 11px; color: #5b6272">{{ c.stat }}</span>
+        </button>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":844,"height":390}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const P = {
+      cur:   { bg: '#1c2230', fg: '#fff', mark: '今', label: 'いま' },
+      blue:  { bg: '#2f6fd6', fg: '#fff', mark: '', label: '青' },
+      red:   { bg: '#d63a30', fg: '#fff', mark: '', label: '赤' },
+      white: { bg: '#ffffff', fg: '#1c2230', mark: '', label: '白' },
+      green: { bg: '#2f9a55', fg: '#fff', mark: '', label: '緑' },
+      yellow:{ bg: '#f4c430', fg: '#1c2230', mark: '', label: '黄' },
+      toku:  { bg: '#ec7a26', fg: '#fff', mark: '特', label: '特訓' },
+      match: { bg: '#ffffff', fg: '#d63a30', mark: '試', label: '練習試合' },
+    };
+    const seq = ['cur','blue','white','green','red','yellow','white','blue','toku','white','red','match'];
+    const road = seq.map((k, i) => {
+      const p = P[k];
+      const land = i === 5;
+      return {
+        date: '9/' + (12 + i), mark: p.mark, label: p.label,
+        cell: 'display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0 4px; '
+          + (i < 11 ? 'border-right: 1.5px solid #1c2230; ' : '')
+          + (land ? 'background: #fff1c9;' : ''),
+        chip: 'width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: "Zen Maru Gothic", sans-serif; font-weight: 900; font-size: 13px; '
+          + 'background: ' + p.bg + '; color: ' + p.fg + '; box-shadow: 0 2px 3px rgba(0,0,0,0.3), inset 0 -3px 0 rgba(0,0,0,0.12);'
+          + (p.bg === '#ffffff' ? ' border: 1.5px solid #c7ccd4; box-sizing: border-box;' : '')
+          + (land ? ' outline: 3px solid #d63a30; outline-offset: 3px;' : ''),
+        tag: land ? 'font-size: 13px; color: #d63a30' : 'font-size: 12px; color: #5b6272',
+      };
+    });
+    const clips = ['#d63a30', '#2f6fd6', '#2f9a55', '#f4c430', '#ec7a26'];
+    const hand = [
+      { days: 3, name: 'バウンディング', stat: '跳躍' },
+      { days: 5, name: '対人パス', stat: 'テクニック', sel: true },
+      { days: 2, name: '走り込み', stat: 'スタミナ' },
+      { days: 1, name: '総合練習', stat: '全体' },
+      { days: 4, name: 'ダンベル', stat: 'パワー' },
+    ];
+    const tilt = [-2.5, 0, 1.8, -1.2, 2.6];
+    const cards = hand.map((c, i) => ({
+      ...c,
+      numColor: c.sel ? '#d63a30' : '#1c2230',
+      clip: 'position: absolute; top: -9px; left: 50%; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: ' + clips[i] + '; box-shadow: 0 2px 2px rgba(0,0,0,0.3);',
+      box: 'position: relative; flex: 1 1 0; height: ' + (c.sel ? 104 : 96) + 'px; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 14px 10px 8px; box-sizing: border-box; text-align: left; '
+        + 'color: #1c2230; border-radius: 2px; background: #ffffff; '
+        + 'background-image: linear-gradient(170deg, rgba(0,0,0,0) 70%, rgba(150,140,110,0.08) 100%); '
+        + (c.sel ? 'border: 3px solid #d63a30; box-shadow: 0 8px 12px rgba(0,0,0,0.2); transform: translateY(-8px) rotate(-0.5deg);'
+                 : 'border: 1px solid #d5d9df; box-shadow: 1px 3px 4px rgba(0,0,0,0.14); transform: rotate(' + tilt[i] + 'deg);'),
+    }));
+    return { road, cards };
+  }
+}
+</script>
+</body>
+</html>
