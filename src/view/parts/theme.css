@@ -1,0 +1,107 @@
+/*
+ * 画面の色の案（3つ）。見本ページで並べて選んでもらう。選んだものを本番の色にする。
+ * A：夜の体育館（暗い紺に、照明のような琥珀色）
+ * B：昼の体育館（明るい木の床の色に、コートの線のような緑）
+ * C：電光掲示板（黒に、掲示板の黄緑の光）
+ * 自校は赤・相手は青（試合の人形の色と同じ）。双六のパネルの色（青・赤・白・緑・黄…）は遊びの意味を持つので、どの案でも同じ考え方にする
+ */
+
+.theme-a {
+  --bg: #0e1726; --panel: #16233a; --panel-2: #1b2b46; --text: #eef2f8; --sub: rgba(238, 242, 248, 0.62);
+  --line: rgba(255, 255, 255, 0.08); --line-2: rgba(255, 255, 255, 0.16); --btn: #22345a;
+  --accent: #f2a93b; --accent-text: #1a1206; --sel: rgba(242, 169, 59, 0.22); --warn: #ffb47a; --new: #f2a93b; --shade: rgba(4, 8, 16, 0.6);
+  --own: #e2463b; --opp: #3d7fe0;
+  --p-blue: #5b9bff; --p-red: #ff6b6b; --p-white: #e6e9ef; --p-green: #5fd08a; --p-yellow: #ffd25e; --p-training: #c79bff;
+  --p-seminar: #5fd3d3; --p-ob: #f0a0c8; --p-branch: #8e9aab; --p-fixed: #ff9f4a; --p-ink: #141a24;
+}
+
+.theme-b {
+  --bg: #efe6d6; --panel: #fbf6ee; --panel-2: #fffdf8; --text: #2b241d; --sub: rgba(43, 36, 29, 0.6);
+  --line: rgba(60, 40, 20, 0.12); --line-2: rgba(60, 40, 20, 0.22); --btn: #e6d8c2;
+  --accent: #1f7a5a; --accent-text: #fff; --sel: rgba(31, 122, 90, 0.16); --warn: #c0581f; --new: #b8860b; --shade: rgba(40, 30, 20, 0.45);
+  --own: #c9372c; --opp: #2557a8;
+  --c-best: #c98a00; --c-good: #2f9a4f; --c-normal: #6b6b6b; --c-bad: #2f6fb8; --c-worst: #6a5acd;
+  --p-blue: #4f86e8; --p-red: #e55a4e; --p-white: #ffffff; --p-green: #4cb874; --p-yellow: #f2c230; --p-training: #a678e8;
+  --p-seminar: #3fb3b3; --p-ob: #e08ab4; --p-branch: #9a8f80; --p-fixed: #ef8a2e; --p-ink: #1d1712;
+}
+
+.theme-c {
+  --bg: #07090c; --panel: #11151b; --panel-2: #151a22; --text: #f3f6f9; --sub: rgba(243, 246, 249, 0.55);
+  --line: rgba(255, 255, 255, 0.07); --line-2: rgba(255, 255, 255, 0.14); --btn: #1f2630;
+  --accent: #d7f542; --accent-text: #0a0c05; --sel: rgba(215, 245, 66, 0.16); --warn: #ff9f43; --new: #d7f542; --shade: rgba(0, 0, 0, 0.65);
+  --own: #ff4d4d; --opp: #3aa0ff;
+  --p-blue: #3aa0ff; --p-red: #ff4d4d; --p-white: #dfe4ea; --p-green: #3ddc84; --p-yellow: #ffd60a; --p-training: #b98cff;
+  --p-seminar: #2ee6d6; --p-ob: #ff7eb6; --p-branch: #7d8794; --p-fixed: #ff8c1a; --p-ink: #07090c;
+}
+
+/* ---------- 見本の画面（育成のメイン・停止画面）の部品 ---------- */
+.ui-screen {
+  position: relative; width: 844px; height: 390px; box-sizing: border-box; padding: 8px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  font-variant-numeric: tabular-nums; overflow: hidden; border-radius: 10px;
+}
+.ui-top { display: flex; align-items: center; gap: 10px; height: 44px; }
+.ui-date { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
+.ui-date small { font-size: 13px; opacity: 0.8; margin-left: 2px; }
+.ui-stat { display: flex; flex-direction: column; line-height: 1.1; }
+.ui-stat small { font-size: 10px; color: var(--sub); }
+.ui-stat b { font-size: 15px; }
+.ui-spacer { flex: 1; }
+.ui-btn {
+  min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--btn); color: var(--text);
+  font-size: 14px; font-weight: 700; font-family: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+}
+.ui-btn.primary { background: var(--accent); color: var(--accent-text); }
+.ui-btn.own { background: var(--own); color: #fff; }
+
+/* 双六の道 */
+.ui-road { display: flex; gap: 4px; padding: 6px 6px 22px; background: var(--panel); border-radius: 10px; }
+.ui-day { flex: 1 1 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; }
+.ui-day .d { font-size: 10px; text-align: center; color: var(--sub); }
+.ui-cell {
+  position: relative; height: 70px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 800; color: var(--p-ink); text-align: center; line-height: 1.1;
+}
+.ui-cell.blue { background: var(--p-blue); } .ui-cell.red { background: var(--p-red); } .ui-cell.white { background: var(--p-white); }
+.ui-cell.green { background: var(--p-green); } .ui-cell.yellow { background: var(--p-yellow); } .ui-cell.training { background: var(--p-training); }
+.ui-cell.seminar { background: var(--p-seminar); } .ui-cell.ob { background: var(--p-ob); } .ui-cell.branch { background: var(--p-branch); }
+.ui-cell.fixed { background: var(--p-fixed); }
+/* 今いるマス */
+.ui-cell.here { box-shadow: 0 0 0 3px var(--text); }
+.ui-cell.here::after { content: '今ここ'; position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 10px; font-weight: 800; color: var(--text); }
+/* カードを選んだ時：通るマスは少し暗く、止まるマスを光らせる */
+.ui-cell.pass { filter: brightness(0.75) saturate(0.8); }
+.ui-cell.land { box-shadow: 0 0 0 3px var(--accent), 0 0 18px 4px var(--accent); transform: translateY(-3px); animation: land 1.1s ease-in-out infinite; }
+.ui-cell.land::after { content: 'ここに止まる'; position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 10px; font-weight: 800; color: var(--accent); }
+@keyframes land { 50% { box-shadow: 0 0 0 3px var(--accent), 0 0 6px 1px var(--accent); } }
+
+/* 手札 */
+.ui-hand { flex: 1; display: flex; gap: 8px; align-items: flex-end; min-height: 0; }
+.ui-card {
+  flex: 1 1 0; height: 100px; border: 2px solid transparent; border-radius: 10px; background: var(--panel-2); color: var(--text);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-family: inherit;
+}
+.ui-card b { font-size: 28px; line-height: 1; }
+.ui-card small { font-size: 11px; color: var(--sub); }
+.ui-card.sel { border-color: var(--accent); transform: translateY(-8px); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25); }
+.ui-bottom { display: flex; gap: 8px; align-items: center; }
+.ui-log { flex: 1; font-size: 12px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 停止画面 */
+.ui-split { flex: 1; display: flex; gap: 8px; min-height: 0; }
+.ui-left { width: 270px; display: flex; flex-direction: column; gap: 8px; }
+.ui-box { background: var(--panel); border-radius: 10px; padding: 8px 10px; }
+.ui-score { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 34px; font-weight: 900; }
+.ui-score .own { color: var(--own); } .ui-score .opp { color: var(--opp); }
+.ui-score small { font-size: 12px; color: var(--sub); font-weight: 700; }
+.ui-reason { text-align: center; font-weight: 800; color: var(--accent); }
+.ui-right { flex: 1; background: var(--panel); border-radius: 10px; overflow: hidden; }
+.ui-actions { display: flex; gap: 8px; }
+.ui-actions .ui-btn { flex: 1; }
+
+/* 重ねて出す画面（イベント・確認など） */
+.ui-modal-shade { position: absolute; inset: 0; background: var(--shade); display: flex; align-items: center; justify-content: center; }
+.ui-modal { width: 62%; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.ui-modal .who { font-size: 12px; font-weight: 800; color: var(--accent); }
+.ui-modal .text { font-size: 16px; line-height: 1.6; }
+.ui-modal .row { display: flex; gap: 8px; justify-content: flex-end; }

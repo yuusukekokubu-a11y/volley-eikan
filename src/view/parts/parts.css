@@ -1,5 +1,9 @@
 /* 共通部品（選手一覧の1行・選手の詳細）の見た目。試合の画面・育成の画面・見本ページで読み込む */
 :root {
+  /* 画面の色（テーマ）。色の案は theme.css の .theme-a / .theme-b / .theme-c が上書きする。ここは仮の色 */
+  --bg: #1d2733; --panel: #16202b; --panel-2: #0f1720; --text: #f4f6f8; --sub: rgba(244, 246, 248, 0.65);
+  --line: rgba(255, 255, 255, 0.08); --line-2: rgba(255, 255, 255, 0.15); --btn: rgba(255, 255, 255, 0.14);
+  --accent: #2f63c9; --accent-text: #fff; --sel: rgba(47, 99, 201, 0.35); --warn: #ffb47a; --new: #ffd35a; --shade: rgba(0, 0, 0, 0.55);
   /* 能力の段階の色（案）：高い段階ほど暖かい色、低い段階ほど寒い色・灰色 */
   --rk-S: #f4c430; --rk-A: #ef5b4c; --rk-B: #f08a3e; --rk-C: #e2c94a;
   --rk-D: #6cc070; --rk-E: #4fa3e0; --rk-F: #8f86d8; --rk-G: #7c848e;
@@ -14,16 +18,16 @@
 .plist { min-width: max-content; }
 .prow {
   display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 2px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07); font-size: 13px; white-space: nowrap; cursor: pointer;
+  border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; cursor: pointer;
 }
 .prow.head { min-height: 22px; font-size: 10px; opacity: 0.65; cursor: default; }
-.prow.sel { background: rgba(47, 99, 201, 0.35); }
+.prow.sel { background: var(--sel); }
 .prow.dim { opacity: 0.55; }
 .prow > span { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; }
 .prow .c-where { width: 34px; font-size: 11px; opacity: 0.8; }
 .prow .c-no { width: 20px; text-align: right; font-weight: 800; }
 .prow .c-name { width: 58px; font-weight: 700; }
-.prow .c-name .new { margin-left: 2px; font-size: 9px; color: #ffd35a; }
+.prow .c-name .new { margin-left: 2px; font-size: 9px; color: var(--new); }
 .prow .c-grade { width: 14px; text-align: center; }
 .prow .c-role { width: 30px; font-size: 12px; opacity: 0.9; }
 .prow .c-height { width: 28px; font-size: 12px; text-align: right; }
@@ -32,7 +36,7 @@
 .prow .c-energy { width: 58px; display: flex; align-items: center; gap: 3px; }
 .prow .c-practice { width: 74px; }
 .prow .c-traits { flex: 1 1 auto; min-width: 80px; }
-.prow .c-tired { flex: 1 1 auto; font-size: 11px; color: #ffb47a; }
+.prow .c-tired { flex: 1 1 auto; font-size: 11px; color: var(--warn); }
 .prow.m-stop .c-traits { flex: 0 1 auto; max-width: 210px; }
 
 /* 能力：段階（色つき）と数値。横幅が足りないので数値は小さめ */
@@ -52,22 +56,22 @@
 .tr-style { background: var(--tr-style); } .tr-unlock { background: var(--tr-unlock); } .tr-other { background: var(--tr-other); }
 .more { font-size: 11px; opacity: 0.8; }
 .none { opacity: 0.5; }
-.retired { font-size: 11px; color: #ffb47a; }
-.bar { display: inline-block; width: 34px; height: 7px; background: rgba(255, 255, 255, 0.15); border-radius: 4px; vertical-align: middle; }
+.retired { font-size: 11px; color: var(--warn); }
+.bar { display: inline-block; width: 34px; height: 7px; background: var(--line-2); border-radius: 4px; vertical-align: middle; }
 .bar i { display: block; height: 100%; border-radius: 4px; background: #6fd18b; }
-.pbtn { min-height: 34px; padding: 0 6px; font-size: 11px; border: 0; border-radius: 7px; background: rgba(255, 255, 255, 0.14); color: inherit; font-weight: 700; }
+.pbtn { min-height: 34px; padding: 0 6px; font-size: 11px; border: 0; border-radius: 7px; background: var(--btn); color: inherit; font-weight: 700; }
 
 /* ---------- 選手の詳細（真ん中に大きく出す） ---------- */
-.pd-layer { position: absolute; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; }
+.pd-layer { position: absolute; inset: 0; z-index: 20; background: var(--shade); display: flex; align-items: center; justify-content: center; }
 .pd-panel {
   position: relative; width: 92%; max-width: 780px; max-height: 92%; box-sizing: border-box;
-  background: #0f1720; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 12px; padding: 12px 16px 64px; overflow-y: auto; color: #f4f6f8;
+  background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 16px 64px; overflow-y: auto; color: var(--text);
 }
-.pd-close { position: absolute; right: 12px; bottom: 12px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; background: #2f63c9; color: #fff; font-weight: 700; font-size: 15px; font-family: inherit; }
+.pd-close { position: absolute; right: 12px; bottom: 12px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 15px; font-family: inherit; }
 .pd { display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
 .pd-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .pd-no { font-size: 22px; } .pd-name { font-size: 18px; }
-.pd .lbl { font-size: 12px; opacity: 0.65; margin-right: 6px; }
+.pd .lbl { font-size: 12px; color: var(--sub); margin-right: 6px; }
 .pd-abil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 24px; }
 .pd-abil > div { display: flex; align-items: baseline; justify-content: space-between; }
 .pd-abil .ab { width: auto; gap: 4px; }

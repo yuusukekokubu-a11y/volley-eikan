@@ -62,3 +62,48 @@ sections.forEach((s, i) => {
 });
 // 最初に1つ、詳細を開いた状態を見せる
 // （最初は閉じておく。行を押すと開く）
+
+// ---- 画面の色の案（A・B・C） ----
+const THEMES: { cls: string; name: string; note: string }[] = [
+  { cls: 'theme-a', name: 'A：夜の体育館', note: '暗い紺に、照明のような琥珀色。落ち着いて長く遊べる' },
+  { cls: 'theme-b', name: 'B：昼の体育館', note: '明るい木の床の色に、コートの線のような緑。部活の日常の明るさ' },
+  { cls: 'theme-c', name: 'C：電光掲示板', note: '黒に、掲示板の黄緑の光。試合の緊張感と数字の見やすさ' },
+];
+const ROAD: [string, string][] = [
+  ['white', '白'], ['blue', '青'], ['yellow', '黄'], ['red', '赤'], ['green', '緑'], ['training', '特訓'], ['white', '白'],
+  ['seminar', '研修会'], ['blue', '青'], ['fixed', 'インター<br>ハイ予選'], ['yellow', '黄'], ['ob', 'OB'], ['white', '白'], ['red', '赤'],
+];
+const HAND = [[1, 'ダッシュ', 'スピード'], [3, '対人パス', 'テクニック'], [4, '体幹・自重トレ', 'パワー'], [2, 'バウンディング', '跳躍'], [5, '紅白戦', '6能力']];
+const SEL = 1; // 選んでいるカード（3日）
+function growMock(): string {
+  const days = HAND[SEL][0] as number;
+  const road = ROAD.map(([k, n], i) => {
+    const cls = i === 0 ? 'here' : i === days ? 'land' : i < days ? 'pass' : '';
+    return `<div class="ui-day"><span class="d">5/${26 + i > 31 ? 26 + i - 31 : 26 + i}</span><div class="ui-cell ${k} ${cls}">${n}</div></div>`;
+  }).join('');
+  return `<div class="ui-top"><span class="ui-date">1年目 5月26日<small>（火）</small></span>
+      <span class="ui-stat"><small>お金</small><b>150,000円</b></span><span class="ui-stat"><small>評判</small><b>中堅</b></span>
+      <span class="ui-stat"><small>体育館</small><b>Lv4</b></span><span class="ui-spacer"></span>
+      <button class="ui-btn">部員</button><button class="ui-btn">メニュー</button></div>
+    <div class="ui-road">${road}</div>
+    <div class="ui-hand">${HAND.map(([d, n, a], i) => `<button class="ui-card ${i === SEL ? 'sel' : ''}"><b>${d}</b><span>${n}</span><small>${a}</small></button>`).join('')}</div>
+    <div class="ui-bottom"><span class="ui-log">5/25（青）対人パスを2日・青：（イベント）／5/23 合宿の…</span><button class="ui-btn">休む</button><button class="ui-btn primary">このカードで進む</button></div>`;
+}
+function stopMock(): string {
+  const rows = players.slice(0, 9).map((p, i) => playerRowHtml(p, { mode: 'stop', tired: i === 2 ? '足が止まってきた' : '', dim: i > 6 })).join('');
+  return `<div class="ui-split"><div class="ui-left">
+      <div class="ui-box"><div class="ui-score"><span class="own">18</span><small>第3セット<br>1 - 1</small><span class="opp">21</span></div><div class="ui-reason">3連続失点</div></div>
+      <div class="ui-box">タイムアウト 残り：自校 1・相手 2<br><small style="color:var(--sub)">監督特能：檄・立て直し・勝負勘</small></div>
+    </div><div class="ui-right"><div class="plist">${rowHeadHtml('stop')}${rows}</div></div></div>
+    <div class="ui-actions"><button class="ui-btn primary">タイムアウト（残り1）</button><button class="ui-btn">選手交代</button><button class="ui-btn">勝負勘</button><button class="ui-btn">試合に戻る</button></div>`;
+}
+function modalMock(): string {
+  return `${growMock()}<div class="ui-modal-shade"><div class="ui-modal"><div class="who">マネージャー</div>
+    <div class="text">監督、近くで指導者の研修会があるそうですよ！</div><div class="row"><button class="ui-btn primary">OK</button></div></div></div>`;
+}
+$('themes').innerHTML = THEMES.map(t => `<h2>${t.name}</h2><p class="note">${t.note}</p>
+  <div class="themeRow ${t.cls}">
+    <div class="ui-screen">${growMock()}</div>
+    <div class="ui-screen">${stopMock()}</div>
+    <div class="ui-screen">${modalMock()}</div>
+  </div>`).join('');
