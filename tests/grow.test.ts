@@ -144,12 +144,17 @@ describe('双六の進行', () => {
     const low = p.energy;
     s.hand[0] = { days: 3, practiceId: '', special: 'rest' };
     const day = s.day;
+    const trust = sq.players.map(x => x.trust);
     const r = finishStep(s, s.useCard(0));
     expect(p.energy).toBeGreaterThan(low);
     // 休養の間は練習しない（練習のお知らせが出ない）
     expect(r.notes.some(n => /を\d+日$/.test(n))).toBe(false);
     expect(s.day).toBeGreaterThan(day);
     expect('rest' in s).toBe(false);
+    // 数人（2〜4人）の信頼度が少し上がる
+    const up = sq.players.filter((x, k) => x.trust > trust[k]).length;
+    expect(up).toBeGreaterThanOrEqual(2);
+    expect(up).toBeLessThanOrEqual(4);
     expect('injuryDays' in p).toBe(false);
   });
 

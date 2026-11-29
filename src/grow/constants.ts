@@ -114,6 +114,9 @@ export const INSTRUCTION_CARD_CHANCE = 0.03;
  */
 export const REST_CARD_CHANCE = 0.2;
 
+/** 休養カードを使うと、数人（min〜max人、ランダム）の信頼度が少し上がる（本家の食事会と同じ。体力が満タンの時にも使う意味が残るように）。試合1セットで+1 */
+export const REST_TRUST = { min: 2, max: 4, delta: 3 };
+
 
 /**
  * 練習の経験（1日あたり）。経験は能力ごとの端数にたまり、1たまると能力が1上がる。

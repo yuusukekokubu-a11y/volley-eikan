@@ -7,11 +7,12 @@
 import { Rng } from '../sim/rng';
 import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
 import { gradeOf } from '../sim/player';
+import { TRUST } from '../sim/constants';
 import { TRAITS } from '../sim/traits';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { campOf, dateOf, indexOf, makeBoard, weekdayOf, type BoardDay, type Panel } from './board';
 import { drawCard, PRACTICE, type Card, type PracticeDef, type TeamPolicy } from './cards';
-import { CAMP, DAYS_IN_YEAR, ENERGY, FIXED_EVENTS, HAND, MONEY, PRACTICE_MATCH, SATURDAY, SCHOOLS, TOURNAMENTS, REPUTATION, YELLOW_BONUS, type TournamentDef } from './constants';
+import { CAMP, DAYS_IN_YEAR, ENERGY, FIXED_EVENTS, HAND, MONEY, PRACTICE_MATCH, SATURDAY, SCHOOLS, TOURNAMENTS, REPUTATION, REST_TRUST, YELLOW_BONUS, type TournamentDef } from './constants';
 import { autoLineup, autoRegister, checkRegistration, makeNationals, makePrefecture, makeSchoolPlayers, randomTactics, teamStrength, type School } from './school';
 import { Tournament, type BoutSim, type Entry, type TournamentData } from './tournament';
 import { applyMatchExp, outcomeOf, runMatch, setCount, type MatchOutcome } from './matchplay';
@@ -433,9 +434,16 @@ export class Season {
       return { moved: 0, practiceOpen: true, notes: ['練習指示カード：練習指示を変えられます'] };
     }
     if (card.special === 'rest') {
-      // 休養：書いてある日数だけ進み、その間は練習しないで体力が回復する
+      // 休養：書いてある日数だけ進み、その間は練習しないで体力が回復する。数人の信頼度が少し上がる
       this.practiceOpen = false;
-      return this.move(card.days, null);
+      const ps = [...this.active()];
+      const n = Math.min(ps.length, REST_TRUST.min + Math.floor(this.rng.range(0, REST_TRUST.max - REST_TRUST.min + 1)));
+      const got: Player[] = [];
+      for (let k = 0; k < n; k++) got.push(...ps.splice(Math.floor(this.rng.range(0, ps.length)), 1));
+      for (const p of got) p.trust = Math.min(TRUST.max, p.trust + REST_TRUST.delta);
+      const r = this.move(card.days, null);
+      r.notes.unshift(`休養：${got.map(p => p.name).join('・')}の信頼が少し上がった`);
+      return r;
     }
     if (card.special === 'matchOffer') {
       this.matchChoices = Array.from({ length: PRACTICE_MATCH.candidates }, () => this.makeOpponent());
