@@ -1,0 +1,176 @@
+/*
+ * ゲーム本体（育成のメイン）の見た目：部室のホワイトボード風（spec.md「見た目の方向」）。試作は docs/mockups/grow-main.dc.html
+ * ・ホワイトボードに書いた予定表。パネルは色つきの丸いマグネット
+ * ・カードはマグネットで留めた練習メニューの紙。少しずつ傾けて貼る。選んだカードはまっすぐ浮いて赤枠
+ * ・文字は手書き風（Yomogi）。数字や能力など読みやすさが大事なところは丸文字（Zen Maru Gothic）
+ * ・消し残しや汚れ、粉っぽさでリアル感を出す
+ */
+:root {
+  --hand: 'Yomogi', 'Klee One', 'Hiragino Maru Gothic ProN', sans-serif;
+  --maru: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', sans-serif;
+  /* ホワイトボードの色 */
+  --wb-frame: #b9bec6; --wb-board: #fbfcfd; --wb-ink: #1c2230; --wb-sub: #5b6272;
+  --wb-blue: #1f4fb8; --wb-red: #d63a30; --wb-green: #1d8a45; --wb-orange: #d9781f; --wb-hl: #fff1c9;
+  /* マグネット（パネルの色の意味は今のまま） */
+  --mg-blue: #2f6fd6; --mg-red: #d63a30; --mg-white: #ffffff; --mg-green: #2f9a55; --mg-yellow: #f4c430; --mg-training: #ec7a26;
+  --mg-seminar: #18a3a3; --mg-ob: #d96aa7; --mg-branch: #8a93a3; --mg-fixed: #7a4fc4; --mg-here: #1c2230;
+  /* 共通部品（一覧の行・詳細）の色：ホワイトボードに合わせて明るく */
+  --bg: var(--wb-board); --panel: #ffffff; --panel-2: #ffffff; --text: var(--wb-ink); --sub: var(--wb-sub);
+  --line: rgba(28, 34, 48, 0.1); --line-2: rgba(28, 34, 48, 0.2); --btn: #e9ecf1;
+  --accent: var(--wb-red); --accent-text: #fff; --sel: rgba(214, 58, 48, 0.12); --warn: #c0581f; --new: #c98a00; --shade: rgba(28, 34, 48, 0.45);
+  --c-best: #c98a00; --c-good: #1d8a45; --c-normal: #6b7280; --c-bad: #2f6fb8; --c-worst: #6a5acd;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: var(--wb-frame); color: var(--wb-ink); font-family: var(--hand);
+  touch-action: manipulation; -webkit-user-select: none; user-select: none;
+}
+button { font-family: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+.hidden { display: none !important; }
+.grow1 { flex: 1 1 auto; }
+#app { position: fixed; inset: 0; }
+
+/* ---------- ホワイトボード ---------- */
+.frame { position: absolute; inset: 0; padding: 8px; background: var(--wb-frame); }
+.board {
+  position: relative; width: 100%; height: 100%; border-radius: 3px; background: var(--wb-board); padding: 8px 14px 10px;
+  box-shadow: inset 0 0 0 2px #e3e6ea, inset 0 0 40px rgba(150, 158, 170, 0.12); display: flex; flex-direction: column; gap: 6px; overflow: hidden;
+}
+/* 消し残し・汚れ・粉っぽさ */
+.smudge { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.smudge i { position: absolute; display: block; font-style: normal; }
+.smudge .erase { border-radius: 50%; background: radial-gradient(ellipse at center, rgba(120, 130, 150, 0.13) 0%, rgba(120, 130, 150, 0.05) 55%, rgba(120, 130, 150, 0) 72%); }
+.smudge .e1 { left: 45%; top: 46px; width: 260px; height: 40px; transform: rotate(-4deg); }
+.smudge .e2 { left: 24px; top: 58%; width: 180px; height: 26px; }
+.smudge .ghost { white-space: nowrap; font-family: var(--hand); }
+.smudge .g1 { right: 12%; top: 46px; font-size: 22px; color: rgba(31, 79, 184, 0.09); transform: rotate(-3deg); }
+.smudge .g2 { right: 30px; top: 57%; font-size: 18px; color: rgba(214, 58, 48, 0.09); transform: rotate(5deg); }
+.smudge .streak { height: 3px; background: rgba(28, 34, 48, 0.06); }
+.smudge .s1 { left: 56%; top: 8px; width: 120px; transform: rotate(-8deg); }
+.smudge .s2 { left: 57%; top: 15px; width: 90px; transform: rotate(-6deg); }
+.smudge .dust { left: 0; right: 0; bottom: 0; height: 18px; background: linear-gradient(0deg, rgba(150, 158, 170, 0.18), rgba(150, 158, 170, 0)); }
+
+/* 上の段：日付・お金・評判・体育館・体力 */
+.top { position: relative; display: flex; align-items: center; gap: 14px; min-height: 40px; }
+.date { font-size: 24px; color: var(--wb-blue); }
+.sub { font-size: 14px; color: var(--wb-sub); }
+.st { font-size: 15px; white-space: nowrap; }
+.st b { font-family: var(--maru); font-weight: 700; font-size: 17px; margin-left: 2px; }
+.pill {
+  min-height: 40px; padding: 0 14px; border-radius: 20px; border: none; background: var(--wb-ink); color: #fff;
+  font-family: var(--maru); font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.pill.red { background: var(--wb-red); }
+.pill.on { background: var(--wb-red); }
+.pill.ghost { background: transparent; color: var(--wb-ink); border: 2px solid var(--wb-ink); }
+.pill:disabled { opacity: 0.35; }
+
+/* 今週の予定 */
+.planHead { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.h { font-size: 17px; border-bottom: 2px solid var(--wb-red); white-space: nowrap; }
+.note { font-size: 14px; color: var(--wb-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note em { font-style: normal; color: var(--wb-red); }
+.road { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); border: 2px solid var(--wb-ink); border-radius: 2px; }
+.day { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 0 4px; min-width: 0; border-right: 1.5px solid var(--wb-ink); }
+.day:last-child { border-right: none; }
+.day .dt { font-family: var(--maru); font-weight: 700; font-size: 12px; }
+.day .dt.sat { color: var(--wb-blue); } .day .dt.sun { color: var(--wb-red); }
+.day .lb { font-size: 12px; color: var(--wb-sub); line-height: 1.05; text-align: center; max-width: 100%; word-break: break-all; }
+.day.land { background: var(--wb-hl); }
+.day.land .lb.on { color: var(--wb-red); }
+/* マグネット */
+.mg {
+  width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  font-family: var(--maru); font-weight: 900; font-size: 12px; color: #fff;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.12);
+}
+.mg.blue { background: var(--mg-blue); } .mg.red { background: var(--mg-red); } .mg.green { background: var(--mg-green); }
+.mg.white { background: var(--mg-white); color: var(--wb-ink); border: 1.5px solid #c7ccd4; }
+.mg.yellow { background: var(--mg-yellow); color: var(--wb-ink); } .mg.training { background: var(--mg-training); }
+.mg.seminar { background: var(--mg-seminar); } .mg.ob { background: var(--mg-ob); } .mg.branch { background: var(--mg-branch); }
+.mg.fixed { background: var(--mg-fixed); } .mg.here { background: var(--mg-here); }
+.mg.match { background: #fff; color: var(--wb-red); border: 2px solid var(--wb-red); }
+.mg.on { outline: 3px solid var(--wb-red); outline-offset: 3px; animation: mgOn 1.1s ease-in-out infinite; }
+@keyframes mgOn { 50% { outline-offset: 1px; } }
+/* 通るマスは薄く、月初めの一時停止は点線の輪 */
+.mg.pass { opacity: 0.45; }
+.mg.pause { outline: 2px dashed var(--wb-ink); outline-offset: 3px; }
+/* 分かれ道（2つの道）：マグネットを上下に2つ */
+.lanes { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.lanes .mg { width: 26px; height: 26px; font-size: 11px; }
+
+.log { position: relative; font-size: 13px; color: var(--wb-sub); display: flex; gap: 16px; white-space: nowrap; overflow: hidden; }
+.log span { overflow: hidden; text-overflow: ellipsis; }
+
+/* 手札：マグネットで留めた練習メニューの紙 */
+.hand { position: relative; display: flex; gap: 10px; align-items: flex-end; min-height: 112px; padding-top: 10px; }
+.card {
+  position: relative; flex: 1 1 0; height: 96px; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between;
+  padding: 14px 10px 8px; text-align: left; border-radius: 2px; background: #fff; color: var(--wb-ink);
+  background-image: linear-gradient(170deg, rgba(0, 0, 0, 0) 70%, rgba(150, 140, 110, 0.08) 100%);
+  border: 1px solid #d5d9df; box-shadow: 1px 3px 4px rgba(0, 0, 0, 0.14); transition: transform 0.12s;
+}
+.card .clip { position: absolute; top: -9px; left: 50%; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; box-shadow: 0 2px 2px rgba(0, 0, 0, 0.3); }
+.card .n { font-family: var(--maru); font-size: 26px; font-weight: 900; line-height: 1; }
+.card .nm { font-family: var(--maru); font-size: 13px; font-weight: 700; }
+.card .abl { font-family: var(--maru); font-size: 11px; color: var(--wb-sub); }
+.card.sel { height: 104px; border: 3px solid var(--wb-red); box-shadow: 0 8px 12px rgba(0, 0, 0, 0.2); transform: translateY(-8px) rotate(-0.5deg) !important; }
+.card.sel .n { color: var(--wb-red); }
+.card.rest { background-color: #f3fbf5; }
+.card:disabled { opacity: 0.45; }
+
+/* ---------- 部員（ステータス一覧） ---------- */
+.sheet { position: absolute; inset: 0; z-index: 10; background: var(--wb-frame); padding: 8px; display: flex; flex-direction: column; }
+.sheetHead { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--wb-board); border-radius: 3px 3px 0 0; }
+.sheetBody { flex: 1; overflow: auto; background: var(--wb-board); border-radius: 0 0 3px 3px; padding: 0 6px 6px; }
+.sheetBody .prow { font-family: var(--maru); }
+
+/* ---------- 重ねて出す画面：マグネットで留めた紙 ---------- */
+#modal { position: absolute; inset: 0; z-index: 30; background: var(--shade); display: flex; align-items: center; justify-content: center; }
+#modalBox {
+  position: relative; max-width: 86%; max-height: 92%; overflow-y: auto; background: #fff; border-radius: 2px; padding: 18px 18px 14px;
+  box-shadow: 2px 6px 14px rgba(0, 0, 0, 0.3); display: flex; flex-direction: column; gap: 10px; font-family: var(--maru); color: var(--wb-ink);
+}
+#modalBox::before { content: ''; position: absolute; top: 6px; left: 50%; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--wb-red); box-shadow: 0 2px 2px rgba(0, 0, 0, 0.3); }
+#modalBox .text { font-size: 16px; line-height: 1.6; }
+#modalBox .who { font-family: var(--hand); font-size: 15px; color: var(--wb-blue); }
+#modalBox .choices { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+#modalBox .choices button, #modalBox > button {
+  min-height: 44px; padding: 0 16px; border-radius: 22px; border: none; background: var(--wb-ink); color: #fff; font-family: var(--maru); font-size: 14px; font-weight: 700;
+}
+#modalBox .choices button.off { background: #e9ecf1; color: var(--wb-ink); }
+#modalBox .choices button.on { background: var(--wb-red); }
+#modalBox .choices button:disabled { opacity: 0.35; }
+#modalBox table { border-collapse: collapse; font-size: 12px; }
+#modalBox td, #modalBox th { padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: left; }
+#modalBox textarea { width: 100%; font-family: monospace; border: 1px solid var(--line-2); border-radius: 4px; }
+.reg { display: flex; flex-wrap: wrap; gap: 4px; max-height: 170px; overflow-y: auto; }
+.reg button { min-height: 40px; padding: 0 10px; border-radius: 20px; border: none; font-size: 12px; font-family: var(--maru); font-weight: 700; }
+.reg button.on { background: var(--wb-ink); color: #fff; } .reg button.off { background: #e9ecf1; color: var(--wb-ink); }
+.bracket { display: flex; gap: 8px; overflow-x: auto; font-size: 11px; max-height: 250px; overflow-y: auto; }
+.bracket .col { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
+.bracket .bout { background: #f3f5f8; border-radius: 4px; padding: 2px 5px; line-height: 1.4; }
+.bracket .own { color: var(--wb-red); font-weight: 800; }
+.bracket .lost { opacity: 0.45; }
+
+/* ---------- タイトル ---------- */
+.title { position: absolute; inset: 0; z-index: 40; background: var(--wb-frame); padding: 8px; }
+.title .board { align-items: center; justify-content: center; gap: 18px; }
+.title h1 { margin: 0; font-weight: 400; font-size: 40px; color: var(--wb-blue); transform: rotate(-2deg); }
+.title .subt { font-size: 16px; color: var(--wb-sub); }
+.title .btns { display: flex; gap: 14px; }
+.title .btns .pill { min-height: 52px; padding: 0 28px; font-size: 17px; }
+
+/* 試合を見る（育成の上に重ねる。試合の3画面を作り込む時に、ページの中の画面にする） */
+#matchFrame { position: absolute; inset: 0; z-index: 50; background: #000; }
+#matchFrame iframe { width: 100%; height: 100%; border: 0; }
+
+#portrait { display: none; position: absolute; inset: 0; z-index: 99; align-items: center; justify-content: center; background: var(--wb-frame); font-size: 20px; }
+@media (orientation: portrait) and (max-width: 700px) { #portrait { display: flex; } }
+
+/* 共通部品（一覧の行・詳細）：数字や能力は読みやすい丸文字。見出しのラベルだけ手書き風 */
+.prow, .pd { font-family: var(--maru); }
+.pd .lbl, .pd-name { font-family: var(--hand); }
+.sheet .prow .c-practice { width: 130px; }
+.sheet .prow .c-name { width: 70px; }

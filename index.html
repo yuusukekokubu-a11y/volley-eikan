@@ -3,36 +3,58 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <title>試合（試作）</title>
-    <link rel="stylesheet" href="/src/view/style.css" />
+    <title>高校バレー監督ゲーム（試作）</title>
+    <!-- 手書き風（Yomogi）と、数字や能力など読みやすさが大事なところの丸文字（Zen Maru Gothic）。アプリにする時はフォントを同梱する -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yomogi&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" />
     <link rel="stylesheet" href="/src/view/parts/parts.css" />
+    <link rel="stylesheet" href="/src/view/board.css" />
   </head>
   <body>
     <div id="app">
-      <div id="view"><canvas></canvas></div>
-      <div id="hud">
-        <div id="score">
-          <span class="a">赤</span> <b id="sa">0</b> - <b id="sb">0</b> <span class="b">青</span>
-          <span id="setInfo"></span>
-          <div id="tos"><span class="a" id="toA"></span><span class="b" id="toB"></span></div>
+      <!-- 育成のメイン：部室のホワイトボードに書いた予定表 -->
+      <div class="frame">
+        <div class="board">
+          <div class="smudge" aria-hidden="true">
+            <i class="erase e1"></i><i class="erase e2"></i><i class="ghost g1">ミーティング 17時〜</i><i class="ghost g2">目標 県ベスト8!!</i>
+            <i class="streak s1"></i><i class="streak s2"></i><i class="dust"></i>
+          </div>
+          <div class="top">
+            <span id="date" class="date"></span><span id="yearNo" class="sub"></span>
+            <span class="st">お金 <b id="money"></b></span>
+            <span class="st">評判 <b id="rep"></b></span>
+            <span class="st">体育館 <b id="gym"></b></span>
+            <span class="st">体力 <b id="energy"></b></span>
+            <span class="grow1"></span>
+            <button id="squadBtn" class="pill">部員</button>
+            <button id="menuBtn" class="pill">メニュー</button>
+          </div>
+          <div class="planHead">
+            <span class="h">今週の予定</span>
+            <span id="planNote" class="note"></span>
+            <span class="grow1"></span>
+            <button id="go" class="pill red hidden">このカードで進む</button>
+            <button id="resume" class="pill red hidden">続きを進む</button>
+            <button id="nextYear" class="pill red hidden">次の年へ</button>
+          </div>
+          <div id="road" class="road"></div>
+          <div id="log" class="log"></div>
+          <div class="grow1"></div>
+          <div id="hand" class="hand"></div>
         </div>
-        <div id="msg"></div>
       </div>
-      <div id="controls">
-        <button id="btnPlay">❚❚</button>
-        <button id="btnSpeed">1倍</button>
-        <button id="btnMode">フル</button>
-        <button id="btnGender">男子</button>
+      <!-- 部員（ステータス一覧）：全画面で切り替える -->
+      <div id="squadSheet" class="sheet hidden">
+        <div class="sheetHead"><span class="h">部員</span><span id="squadNote" class="note"></span><span class="grow1"></span><button id="squadClose" class="pill">閉じる</button></div>
+        <div class="sheetBody"><div id="squad" class="plist"></div></div>
       </div>
-      <div id="stop" class="hidden">
-        <div id="stopMain">
-          <div id="stopLeft"></div>
-          <div id="stopRight"></div>
-        </div>
-        <div id="stopButtons"></div>
-      </div>
+      <!-- タイトル -->
+      <div id="title" class="title hidden"></div>
+      <div id="modal" class="hidden"><div id="modalBox"></div></div>
+      <div id="matchFrame" class="hidden"></div>
       <div id="portrait">横向きにしてください</div>
     </div>
-    <script type="module" src="/src/view/main.ts"></script>
+    <script type="module" src="/src/view/grow.ts"></script>
   </body>
 </html>

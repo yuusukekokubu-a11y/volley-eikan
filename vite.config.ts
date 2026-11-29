@@ -5,7 +5,8 @@ export default defineConfig({
   base: './',
   build: {
     chunkSizeWarningLimit: 1000,
-    // 本編（index.html）、動きの確認用の画面（inspect.html）、育成の仮の画面（grow.html）、共通部品の見本（parts.html）
-    rollupOptions: { input: { main: 'index.html', inspect: 'inspect.html', grow: 'grow.html', parts: 'parts.html' } },
+    // ゲーム本体（index.html）、試合だけを試す画面（match.html）、動きの確認用（inspect.html）、共通部品の見本（parts.html）、
+    // 育成の画面の古い URL（grow.html。ゲーム本体へ移る）
+    rollupOptions: { input: { main: 'index.html', match: 'match.html', inspect: 'inspect.html', parts: 'parts.html', grow: 'grow.html' } },
   },
 });

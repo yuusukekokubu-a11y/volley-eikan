@@ -1,5 +1,6 @@
-// 育成（双六）の仮の画面。見た目は第4段階で作り込む。
-// 手札から進行カードを選んで進む。止まったマスのパネル・イベントの結果と、選手の体力・調子を見せる。
+// ゲーム本体（index.html）：タイトル → 育成（双六）。見た目は部室のホワイトボード風（board.css）。
+// 手札から進行カードを選んで進む（1回目で選ぶと止まるマスが光り、2回目で進む）。止まったマスのパネル・イベントの結果を出す。
+// 部員の一覧は「部員」で全画面に切り替える。買い物・方針・大会・卒業生・セーブ・最初からは「メニュー」に。
 
 import { FIXED_EVENTS, MONEY } from '../grow/constants';
 import { EQUIPMENT } from '../grow/practice';
@@ -62,62 +63,104 @@ const log: string[] = [];
 
 const bestRole = (p: Player): Role => (Object.entries(p.aptitude) as [Role, number][]).sort((a, b) => b[1] - a[1])[0][0];
 
-function cellHtml(panel: Panel, here: boolean, extra = '', tag = ''): string {
-  const name = panel.kind === 'fixed' ? FIXED_EVENTS.find(f => f.id === panel.fixedId)?.name ?? '行事' : PANEL_NAME[panel.kind];
-  return `<div class="cell ${panel.kind}${here ? ' here' : ''} ${extra}">${name}${tag ? `<span class="tag">${tag}</span>` : ''}</div>`;
+/** マグネットの文字（色だけで分かるものは空） */
+const MARK: Partial<Record<Panel['kind'], string>> = { training: '特', seminar: '研', ob: 'OB', branch: '分' };
+const FIXED_MARK: Record<string, string> = {
+  entrance: '入', physical: '測', interhighPrelim: '大', interhigh: '大', harukouPrelim: '大', harukou: '大', campSummer: '合', campWinter: '合', retire: '引', graduation: '卒',
+};
+
+/** マスの名前（予定表の下の文字） */
+function panelLabel(panel: Panel): string {
+  return panel.kind === 'fixed' ? FIXED_EVENTS.find(f => f.id === panel.fixedId)?.name ?? '行事' : PANEL_NAME[panel.kind];
+}
+
+/** マグネット1つ */
+function magnet(panel: Panel, cls: string, mark?: string): string {
+  const m = mark ?? (panel.kind === 'fixed' ? FIXED_MARK[panel.fixedId ?? ''] ?? '行' : MARK[panel.kind] ?? '');
+  return `<div class="mg ${panel.kind} ${cls}">${m}</div>`;
 }
 
 /** 手札で選んでいるカード（1回目で選び、止まるマスを光らせる。2回目で進む） */
 let selectedCard: number | null = null;
+const WD = '日月火水木金土';
 
-/** 1日分のマス。選んでいるカードがあれば、通るマスを暗く、止まるマスを光らせ、月初めの一時停止に印をつける */
+/** 予定表の1日分。選んでいるカードがあれば、通るマスを薄く、止まるマスを光らせ、月初めの一時停止に点線の輪 */
 function dayCol(d: BoardDay, here: boolean, pv: LandingPreview | null): string {
-  const cells = d.lanes.map((p, i) => {
+  const wd = season.weekday(d.index);
+  const match = season.scheduledMatch?.day === d.index || season.tournamentDay === d.index;
+  const isLand = !!pv && d.index === pv.land;
+  const parts = d.lanes.map((p, i) => {
     const isHere = here && i === Math.min(season.lane, d.lanes.length - 1);
-    if (!pv || here) return cellHtml(p, isHere);
-    if (d.index === pv.land && (d.lanes.length === 1 || pv.lanes.includes(i))) {
-      const why = pv.reason === 'tournament' ? '大会で止まる' : pv.reason === 'match' ? '試合で止まる' : 'ここに止まる';
-      const which = d.lanes.length > 1 && pv.lanes.length > 1 ? (i === 0 ? '（上の道）' : '（下の道）') : '';
-      return cellHtml(p, false, 'land', why + which);
-    }
-    if (pv.pauses.includes(d.index)) return cellHtml(p, false, 'pass pause', '一時停止');
-    if (pv.pass.includes(d.index)) return cellHtml(p, false, 'pass');
-    return cellHtml(p, false);
-  }).join('');
-  return `<div class="dayCol"><div class="d">${d.month}/${d.day}</div>${cells}</div>`;
+    let cls = '';
+    if (isHere) cls = 'here';
+    else if (pv && isLand && (d.lanes.length === 1 || pv.lanes.includes(i))) cls = 'on';
+    else if (pv?.pauses.includes(d.index)) cls = 'pass pause';
+    else if (pv?.pass.includes(d.index)) cls = 'pass';
+    const mark = isHere ? '今' : match ? '試' : undefined;
+    const kind = isHere ? { ...p, kind: 'here' as Panel['kind'] } : match ? { ...p, kind: 'match' as Panel['kind'] } : p;
+    return magnet(kind as Panel, cls, mark);
+  });
+  const label = here ? 'いま' : match ? (season.tournamentDay === d.index ? '大会' : '練習試合')
+    : pv?.pauses.includes(d.index) ? '一時停止' : d.lanes.length > 1 ? '分かれ道' : panelLabel(d.lanes[0]);
+  return `<div class="day ${isLand ? 'land' : ''}"><span class="dt ${wd === 6 ? 'sat' : wd === 0 ? 'sun' : ''}">${d.month}/${d.day}</span>
+    ${d.lanes.length > 1 ? `<div class="lanes">${parts.join('')}</div>` : parts[0]}<span class="lb ${isLand ? 'on' : ''}">${label}</span></div>`;
 }
+
+/** 手札の紙を留めるマグネットの色と、紙の傾き */
+const CLIP = ['#d63a30', '#2f6fd6', '#2f9a55', '#f4c430', '#ec7a26'];
+const TILT = [-2.5, 1.4, 1.8, -1.2, 2.6];
+
+/** 部員の一覧（全画面）が開いているか */
+let squadOpen = false;
 
 function render() {
   autosave();
   const { month, day } = season.date;
-  $('date').textContent = `${season.year}年目 ${month}月${day}日${season.over ? '（1年が終わりました。「次の年へ」で新しい年度に進みます）' : season.practiceOpen ? '（練習指示を変えられます）' : ''}`;
-  const m = season.scheduledMatch;
-  const WD = '日月火水木金土';
-  $('money').textContent = `お金 ${season.money.toLocaleString()}円${m ? `　練習試合 ${season.board[m.day].month}/${season.board[m.day].day}（${WD[season.weekday(m.day)]}）` : ''}`;
-  $('gym').textContent = `体育館Lv${season.gym}　評判 ${rankName(season.reputation.points)}　監督特能 ${season.managerSkills.map(x => MANAGER_SKILLS[x.id].name).join('・') || 'なし'}`;
-  $('policy').innerHTML = (Object.keys(POLICY) as TeamPolicy[]).map(k =>
-    `<button class="${season.policy === k ? 'on' : ''}" data-policy="${k}">${POLICY[k].name}</button>`).join('');
-  for (const b of Array.from($('policy').querySelectorAll<HTMLButtonElement>('button'))) {
-    b.onclick = () => { season.policy = b.getAttribute('data-policy') as TeamPolicy; render(); };
-  }
-  // 今いるマスと、この先14日分
+  $('date').textContent = `${month}/${day}(${WD[season.weekday()]})`;
+  $('yearNo').textContent = `${season.year}年目`;
+  $('money').textContent = season.money >= 10000 ? `${(season.money / 10000).toFixed(1)}万` : `${season.money.toLocaleString()}円`;
+  $('rep').textContent = rankName(season.reputation.points);
+  $('gym').textContent = `Lv${season.gym}`;
+  const act = season.squad.players.filter(p => !p.retired);
+  const energy = Math.round(act.reduce((a, p) => a + p.energy, 0) / Math.max(1, act.length));
+  $('energy').textContent = String(energy);
+  $('energy').style.color = energy >= 50 ? 'var(--wb-green)' : energy >= 25 ? 'var(--wb-orange)' : 'var(--wb-red)';
+  // 待っているもの（イベント・分かれ道・試合など）がある間は、カードを使えない
   const busy = season.needBranch || !!season.pending || season.over || !!season.matchChoices || !!season.matchInvite || season.paused || !!season.pendingMatch || !!season.skillOffer;
   if (busy || (selectedCard !== null && !season.hand[selectedCard])) selectedCard = null;
   const pv = selectedCard !== null ? season.preview(selectedCard) : null;
-  $('road').innerHTML = dayCol(season.board[season.day], true, pv) + season.ahead(14).map(d => dayCol(d, false, pv)).join('');
-  // 手札
-  ($('resume') as HTMLButtonElement).disabled = !season.paused;
+  // 今週の予定：今いるマスと、この先11日分
+  $('road').innerHTML = dayCol(season.board[season.day], true, pv) + season.ahead(11).map(d => dayCol(d, false, pv)).join('');
+  // 予定表の見出しの一言：選んでいるカードで止まる日、年度の終わり、一時停止、練習指示を変えられる日、練習試合の予定
+  const note: string[] = [];
+  if (season.over) note.push('1年が終わりました。「次の年へ」で新しい年度に進みます');
+  else if (season.paused) note.push('月初め：練習指示を変えたら「続きを進む」');
+  else if (selectedCard !== null) {
+    const c = season.hand[selectedCard];
+    const nm = c.special === 'rest' ? '休養' : c.special === 'instruction' ? '練習指示カード' : c.special === 'matchOffer' ? '練習試合申し込み' : PRACTICE[c.practiceId].name;
+    if (pv) {
+      const ld = season.board[pv.land];
+      const why = pv.reason === 'tournament' ? '（大会で止まる）' : pv.reason === 'match' ? '（試合で止まる）' : '';
+      note.push(`「${nm} ${c.days}」→ <em>${ld.month}/${ld.day}</em> に止まる${why}${pv.pauses.length ? '（月初めで一時停止）' : ''}${pv.lanes.length > 1 ? '（道はこの後で選ぶ）' : ''}`);
+    } else note.push(`「${nm}」：進まずに使う`);
+    note.push('もう一度押すと進む');
+  } else if (season.practiceOpen) note.push('練習指示を変えられます（部員から）');
+  const m = season.scheduledMatch;
+  if (m && !season.over) note.push(`練習試合 ${season.board[m.day].month}/${season.board[m.day].day}（${WD[season.weekday(m.day)]}）`);
+  $('planNote').innerHTML = note.join('　');
+  // 手札：マグネットで留めた練習メニューの紙
   $('hand').innerHTML = '';
   season.hand.forEach((c, i) => {
     const pr = PRACTICE[c.practiceId];
     const b = document.createElement('button');
-    b.innerHTML = c.special === 'instruction' ? `<b>指示</b><small>練習指示カード</small><small>練習指示を変える</small>`
-      : c.special === 'matchOffer' ? `<b>試合</b><small>練習試合申し込み</small><small>${season.canUse(c) ? '3校から選ぶ' : '今は使えない'}</small>`
-      : c.special === 'rest' ? `<b>${c.days}</b><small>休養</small><small>体力が回復</small>`
-      : `<b>${c.days}</b><small>${pr.name}</small><small>${pr.abilities.map(a => ABILITY_NAME[a]).join('・')}</small>`;
+    b.className = `card${c.special === 'rest' ? ' rest' : ''}${i === selectedCard ? ' sel' : ''}`;
+    b.style.transform = `rotate(${TILT[i % TILT.length]}deg)`;
+    const [n, nm, ab] = c.special === 'instruction' ? ['指示', '練習指示', '練習指示を変える']
+      : c.special === 'matchOffer' ? ['試合', '練習試合申し込み', season.canUse(c) ? '3校から選ぶ' : '今は使えない']
+      : c.special === 'rest' ? [String(c.days), '休養', '体力回復・信頼']
+      : [String(c.days), pr.name, pr.abilities.length >= 6 ? '全体' : pr.abilities.map(a => ABILITY_NAME[a]).join('・')];
+    b.innerHTML = `<span class="clip" style="background:${CLIP[i % CLIP.length]}"></span><span class="n">${n}</span><span class="nm">${nm}</span><span class="abl">${ab}</span>`;
     b.disabled = busy || !season.canUse(c);
-    if (c.special === 'rest') b.classList.add('restCard');
-    if (i === selectedCard) b.classList.add('sel');
     // 1回目で選ぶ（止まるマスが光る）、同じカードの2回目で進む
     b.onclick = () => {
       if (selectedCard === i) { useSelected(); return; }
@@ -126,9 +169,10 @@ function render() {
     };
     $('hand').appendChild(b);
   });
-  ($('go') as HTMLButtonElement).disabled = busy || selectedCard === null;
-  ($('go') as HTMLButtonElement).textContent = selectedCard === null ? 'カードを選ぶ' : 'このカードで進む';
-  ($('nextYear') as HTMLButtonElement).disabled = !season.over;
+  $('go').classList.toggle('hidden', busy || selectedCard === null);
+  $('resume').classList.toggle('hidden', !season.paused);
+  $('nextYear').classList.toggle('hidden', !season.over);
+  $('squadBtn').classList.toggle('red', season.practiceOpen && !season.over);
   // 選手の一覧（共通部品の行）：押すと詳細。練習指示のボタンは月初めなどだけ押せる
   const ctxOf = (p: Player): RowContext => ({
     mode: 'grow', year: season.year, isNew: season.newcomers.includes(p), practiceButton: season.practiceOpen && !p.retired,
@@ -142,7 +186,10 @@ function render() {
     const p = season.squad.players.find(x => x.id === id);
     if (p) showPlayerDetail($('app'), p, ctxOf(p));
   });
-  $('log').innerHTML = log.slice(-30).reverse().map(l => `<div>${l}</div>`).join('');
+  $('squadNote').textContent = season.practiceOpen ? '練習指示を変えられます（練習指示を押す）' : '練習指示を変えられるのは、毎月1日と練習指示カードを使った時です';
+  $('squadSheet').classList.toggle('hidden', !squadOpen);
+  // 記録：直近の2つだけ
+  $('log').innerHTML = log.slice(-2).reverse().map(l => `<span>${l}</span>`).join('');
 }
 
 function after(r: StepResult) {
@@ -167,7 +214,7 @@ function after(r: StepResult) {
 function showMessages(list: Message[], then: () => void) {
   if (!list.length) { then(); return; }
   const [m, ...rest] = list;
-  $('modalBox').innerHTML = `<div class="text">${m.speaker === 'manager' ? 'マネージャー「' + m.text + '」' : m.text}</div>
+  $('modalBox').innerHTML = `${m.speaker === 'manager' ? '<div class="who">マネージャー</div>' : ''}<div class="text">${m.text}</div>
     <div class="choices"><button id="ok">OK</button></div>`;
   $('modal').classList.remove('hidden');
   ($('ok') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); showMessages(rest, then); };
@@ -176,9 +223,10 @@ function showMessages(list: Message[], then: () => void) {
 /** 分かれ道：どちらの道を通るか（それぞれの道の先のマスを見せる） */
 function openBranch() {
   const ahead = season.ahead(6).filter(d => d.lanes.length === 2);
-  const lane = (i: 0 | 1) => ahead.map(d => `<div class="dayCol">${cellHtml(d.lanes[i], false)}</div>`).join('');
-  $('modalBox').innerHTML = `<div class="text">分かれ道：どちらの道を通りますか</div>
-    <div style="display:flex;gap:4px">${lane(0)}</div><div style="display:flex;gap:4px">${lane(1)}</div>
+  const lane = (i: 0 | 1) => `<div style="display:flex;gap:10px;align-items:center"><b style="width:60px;font-size:13px">${i === 0 ? '上の道' : '下の道'}</b>${ahead.map(d =>
+    `<div style="display:flex;flex-direction:column;align-items:center;gap:2px"><small>${d.month}/${d.day}</small>${magnet(d.lanes[i], '')}<small style="font-size:10px">${panelLabel(d.lanes[i])}</small></div>`).join('')}</div>`;
+  $('modalBox').innerHTML = `<div class="who">分かれ道</div><div class="text">どちらの道を通りますか</div>
+    ${lane(0)}${lane(1)}
     <div class="choices"><button id="lane0">上の道</button><button id="lane1">下の道</button></div>`;
   $('modal').classList.remove('hidden');
   ($('lane0') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); after(season.chooseBranch(0)); };
@@ -337,11 +385,11 @@ function openMatch() {
   $('modal').classList.remove('hidden');
 }
 
-/** 試合を見る：試合の画面（index.html）を重ねて開き、終わったら結果を受け取る */
+/** 試合を見る：試合の画面（match.html）を重ねて開き、終わったら結果を受け取る（試合の3画面を作り込む時に、ページの中の画面にする） */
 function watchMatch(reg: string[]) {
   const setup = season.matchSetup(reg);
   const box = $('matchFrame');
-  box.innerHTML = '<iframe src="index.html?embed=1"></iframe>';
+  box.innerHTML = '<iframe src="match.html?embed=1"></iframe>';
   box.classList.remove('hidden');
   const frame = box.querySelector('iframe')!;
   const onMsg = (ev: MessageEvent) => {
@@ -402,9 +450,40 @@ function openGraduates() {
   $('modal').classList.remove('hidden');
 }
 
-($('shop') as HTMLButtonElement).onclick = openShop;
-($('grads') as HTMLButtonElement).onclick = openGraduates;
-($('cups') as HTMLButtonElement).onclick = () => openCups();
+/** メニュー：買い物・方針・大会・卒業生・セーブ・最初から */
+function openMenu() {
+  $('modalBox').innerHTML = `<div class="who">メニュー</div>
+    <div class="choices" style="justify-content:flex-start">
+      <button id="mShop">買い物</button><button id="mPolicy">チーム方針（${POLICY[season.policy].name}）</button><button id="mCups">大会</button>
+      <button id="mGrads">卒業生</button><button id="mSave">セーブ</button><button id="mNew" class="off">最初から</button>
+    </div>
+    <div class="text" style="font-size:13px">監督特能：${season.managerSkills.map(x => `${MANAGER_SKILLS[x.id].name}（${x.until}年目まで）`).join('・') || 'なし'}</div>
+    <div class="choices"><button id="close" class="off">閉じる</button></div>`;
+  $('modal').classList.remove('hidden');
+  ($('mShop') as HTMLButtonElement).onclick = openShop;
+  ($('mPolicy') as HTMLButtonElement).onclick = openPolicy;
+  ($('mCups') as HTMLButtonElement).onclick = () => openCups();
+  ($('mGrads') as HTMLButtonElement).onclick = openGraduates;
+  ($('mSave') as HTMLButtonElement).onclick = openSaveMenu;
+  ($('mNew') as HTMLButtonElement).onclick = startOver;
+  ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
+}
+
+/** チーム方針（出やすいカードが変わる） */
+function openPolicy() {
+  $('modalBox').innerHTML = `<div class="who">チーム方針</div><div class="text" style="font-size:13px">方針に合う練習のカードが手札に出やすくなります</div>
+    <div class="choices" style="justify-content:flex-start">${(Object.keys(POLICY) as TeamPolicy[]).map(k => `<button class="${season.policy === k ? 'on' : 'off'}" data-policy="${k}">${POLICY[k].name}</button>`).join('')}</div>
+    <div class="choices"><button id="close">閉じる</button></div>`;
+  for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-policy]'))) {
+    b.onclick = () => { season.policy = b.getAttribute('data-policy') as TeamPolicy; openPolicy(); };
+  }
+  ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
+  $('modal').classList.remove('hidden');
+}
+
+($('menuBtn') as HTMLButtonElement).onclick = openMenu;
+($('squadBtn') as HTMLButtonElement).onclick = () => { squadOpen = true; render(); };
+($('squadClose') as HTMLButtonElement).onclick = () => { squadOpen = false; render(); };
 ($('nextYear') as HTMLButtonElement).onclick = () => {
   const money = season.money;
   season = career.nextYear();
@@ -434,6 +513,8 @@ function startOver() {
     season = career.season;
     log.length = 0;
     $('modal').classList.add('hidden');
+    $('title').classList.add('hidden');
+    saved = null;
     render();
   };
   ($('no') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
@@ -468,16 +549,19 @@ function openSaveMenu() {
   ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
 }
 
-($('newYear') as HTMLButtonElement).onclick = startOver;
-($('saveBtn') as HTMLButtonElement).onclick = openSaveMenu;
-
-// 開いた時：セーブがあれば「続きから」「最初から」
-if (saved) {
-  log.push(`続きから（${season.year}年目 ${season.date.month}月${season.date.day}日）`);
-  $('modalBox').innerHTML = `<div class="text">セーブがあります（${season.year}年目 ${season.date.month}月${season.date.day}日）</div>
-    <div class="choices"><button id="cont">続きから</button><button id="fresh">最初から</button></div>`;
-  $('modal').classList.remove('hidden');
-  ($('cont') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); nextModal(); };
-  ($('fresh') as HTMLButtonElement).onclick = startOver;
+// ---------------- タイトル：続きから／最初から（男女の選択は第5段階） ----------------
+function openTitle() {
+  const t = $('title');
+  t.innerHTML = `<div class="board"><div class="smudge" aria-hidden="true"><i class="erase e1"></i><i class="streak s1"></i><i class="dust"></i></div>
+    <h1>高校バレー監督ゲーム</h1><div class="subt">（題は仮です）</div>
+    ${saved ? `<div class="subt">セーブ：${season.year}年目 ${season.date.month}月${season.date.day}日</div>` : ''}
+    <div class="btns">${saved ? '<button id="tCont" class="pill red">続きから</button>' : ''}<button id="tNew" class="pill${saved ? ' ghost' : ' red'}">最初から</button></div></div>`;
+  t.classList.remove('hidden');
+  if (saved) ($('tCont') as HTMLButtonElement).onclick = () => { t.classList.add('hidden'); log.push(`続きから（${season.year}年目 ${season.date.month}月${season.date.day}日）`); render(); nextModal(); };
+  ($('tNew') as HTMLButtonElement).onclick = () => {
+    if (saved) { startOver(); return; }
+    t.classList.add('hidden');
+    render();
+  };
 }
-render();
+openTitle();
