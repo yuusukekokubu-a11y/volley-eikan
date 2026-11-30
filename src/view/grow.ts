@@ -237,7 +237,7 @@ function after(r: StepResult) {
 function showMessages(list: Message[], then: () => void) {
   if (!list.length) { then(); return; }
   const [m, ...rest] = list;
-  $('modalBox').innerHTML = `${m.speaker === 'manager' ? `<div class="who">${leadManager(season.staff)?.name ?? 'マネージャー'}</div>` : ''}<div class="text">${m.text}</div>
+  $('modalBox').innerHTML = `${m.speaker === 'manager' ? `<div class="who">${m.name ?? leadManager(season.staff)?.name ?? 'マネージャー'}</div>` : ''}<div class="text">${m.text}</div>
     <div class="choices"><button id="ok">OK</button></div>`;
   $('modal').classList.remove('hidden');
   ($('ok') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); showMessages(rest, then); };

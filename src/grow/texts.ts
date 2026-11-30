@@ -3,6 +3,8 @@
 
 export interface Message {
   speaker?: 'manager';
+  /** 話す人の名前（決まっている時。省くと一番上の学年のマネージャー） */
+  name?: string;
   text: string;
 }
 
@@ -17,6 +19,8 @@ export const TEXTS = {
   matchAsk: 'どの高校に練習試合を申し込みますか？',
   matchDecided: '{school}との練習試合が{day}日（土）に決まりました',
   matchInvite: '監督、{school}から練習試合の申し込みが来ています！',
+  // マネージャーの卒業のあいさつ（卒業式の日、卒業するマネージャーが話す）
+  managerFarewell: '監督！3年間、お世話になりました！',
   // 監督特能（{skill} は監督特能の名前）
   seminarIntro: '監督、近くで指導者の研修会があるそうですよ！',
   seminarGot: '研修会で、監督特能『{skill}』を学んだ！',

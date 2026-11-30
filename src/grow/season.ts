@@ -1041,7 +1041,10 @@ export class Season {
       notes.push(`3年生${this.graduates.length}人が卒業しました`);
       // 3年生のマネージャーも卒業する（あいさつの文章は後で）
       const leaving = this.staff.managers.filter(m => this.year - m.enrollYear + 1 >= 3);
-      for (const m of leaving) notes.push(`マネージャーの${m.name}が卒業しました`);
+      for (const m of leaving) {
+        notes.push(`マネージャーの${m.name}が卒業しました`);
+        this.outbox.push({ speaker: 'manager', name: m.name, text: TEXTS.managerFarewell });
+      }
       this.staff.managers = this.staff.managers.filter(m => !leaving.includes(m));
     }
     return true;
