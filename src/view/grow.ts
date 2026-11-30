@@ -151,18 +151,16 @@ function render() {
   $('road').innerHTML = dayCol(season.board[season.day], true, pv) + season.ahead(11).map(d => dayCol(d, false, pv)).join('');
   // 予定表の見出しの一言：選んでいるカードで止まる日、年度の終わり、一時停止、練習指示を変えられる日、練習試合の予定
   const note: string[] = [];
-  if (season.over) note.push('1年が終わりました。「次の年へ」で新しい年度に進みます');
-  else if (season.paused) note.push('月初め：練習指示を変えたら「続きを進む」');
+  if (season.over) note.push('1年が終わりました');
+  else if (season.paused) note.push('月初め：練習指示を見直す日');
   else if (selectedCard !== null) {
     const c = season.hand[selectedCard];
     const nm = c.special === 'rest' ? '休養' : c.special === 'instruction' ? '練習指示カード' : c.special === 'matchOffer' ? '練習試合申し込み' : PRACTICE[c.practiceId].name;
     if (pv) {
       const ld = season.board[pv.land];
-      const why = pv.reason === 'tournament' ? '（大会で止まる）' : pv.reason === 'match' ? '（試合で止まる）' : '';
-      note.push(`「${nm} ${c.days}」→ <em>${ld.month}/${ld.day}</em> に止まる${why}${pv.pauses.length ? '（月初めで一時停止）' : ''}${pv.lanes.length > 1 ? '（道はこの後で選ぶ）' : ''}`);
-    } else note.push(`「${nm}」：進まずに使う`);
-    note.push('もう一度押すと進む');
-  } else if (season.practiceOpen) note.push('練習指示を変える日');
+      note.push(`「${nm} ${c.days}」→ <em>${ld.month}/${ld.day}</em> に止まる`);
+    } else note.push(`「${nm}」`);
+  } else if (season.practiceOpen) note.push('練習指示を見直す日');
   if (!season.over && selectedCard === null) note.push(...efficiencyNotes());
   const m = season.scheduledMatch;
   if (m && !season.over) note.push(`練習試合 ${season.board[m.day].month}/${season.board[m.day].day}（${WD[season.weekday(m.day)]}）`);
@@ -174,9 +172,9 @@ function render() {
     const b = document.createElement('button');
     b.className = `card${c.special === 'rest' ? ' rest' : ''}${i === selectedCard ? ' sel' : ''}`;
     b.style.transform = `rotate(${TILT[i % TILT.length]}deg)`;
-    const [n, nm, ab] = c.special === 'instruction' ? ['指示', '練習指示', '練習指示を変える']
-      : c.special === 'matchOffer' ? ['試合', '練習試合申し込み', season.canUse(c) ? '3校から選ぶ' : '今は使えない']
-      : c.special === 'rest' ? [String(c.days), '休養', '体力回復・信頼']
+    const [n, nm, ab] = c.special === 'instruction' ? ['指示', '練習指示', '']
+      : c.special === 'matchOffer' ? ['試合', '練習試合申し込み', '']
+      : c.special === 'rest' ? [String(c.days), '休養', '体力回復']
       : [String(c.days), pr.name, pr.abilities.length >= 6 ? '全体' : pr.abilities.map(a => ABILITY_NAME[a]).join('・')];
     b.innerHTML = `<span class="clip" style="background:${CLIP[i % CLIP.length]}"></span><span class="n">${n}</span><span class="nm">${nm}</span><span class="abl">${ab}</span>`;
     b.disabled = busy || !season.canUse(c);
@@ -211,7 +209,7 @@ function render() {
     const p = season.squad.players.find(x => x.id === id);
     if (p) showPlayerDetail($('app'), p, ctxOf(p));
   });
-  $('squadNote').textContent = season.practiceOpen ? '練習指示を変えられます（練習指示を押す）' : '練習指示を変えられるのは、毎月1日と練習指示カードを使った時です';
+  $('squadNote').textContent = season.practiceOpen ? '練習指示を見直す日' : '';
   $('squadSheet').classList.toggle('hidden', !squadOpen);
   // 記録：直近の2つだけ
   $('log').innerHTML = log.slice(-2).reverse().map(l => `<span>${l}</span>`).join('');
@@ -220,7 +218,7 @@ function render() {
 function after(r: StepResult) {
   const { month, day } = season.date;
   const where = r.panel ? `（${PANEL_NAME[r.panel.kind]}）` : '';
-  log.push(`${month}/${day}${where} ${r.notes.join('・')}${r.paused ? '（一時停止：練習指示を変えてから「続きを進む」）' : ''}`);
+  log.push(`${month}/${day}${where} ${r.notes.join('・')}`);
   // 相手選び・申し込みの文章は、その画面の中で出す
   // 3つで手一杯の文章は、手放す・見送るの画面の中で出す
   const skip = new Set([TEXTS.matchAsk, season.matchInvite ? fill(TEXTS.matchInvite, { school: season.matchInvite.name }) : '',
@@ -276,7 +274,7 @@ function openMatchChoices() {
 /** 白パネル：他校から練習試合の申し込み */
 function openInvite() {
   const o = season.matchInvite!;
-  $('modalBox').innerHTML = `<div class="text">マネージャー「${fill(TEXTS.matchInvite, { school: o.name })}」（${LEVEL_NAME[o.level]}）</div>
+  $('modalBox').innerHTML = `<div class="who">${leadManager(season.staff)?.name ?? 'マネージャー'}</div><div class="text">${fill(TEXTS.matchInvite, { school: o.name })}</div><div class="text" style="font-size:13px">${o.name}：${LEVEL_NAME[o.level]}</div>
     <div class="choices"><button id="yes">受ける</button><button id="no">断る</button></div>`;
   $('modal').classList.remove('hidden');
   ($('yes') as HTMLButtonElement).onclick = () => { const m = season.answerInvite(true); log.push(`練習試合を受けた：${o.name}`); $('modal').classList.add('hidden'); showMessages(m ? [m] : [], closeModal); };
@@ -302,7 +300,7 @@ function nextModal() {
 /** 監督特能を3つ持っている時に新しく覚えられる：手放すか見送るか */
 function openSkillOffer() {
   const o = season.skillOffer!;
-  $('modalBox').innerHTML = `<div class="text">${fill(TEXTS.skillFull, { skill: MANAGER_SKILLS[o.id].name })}<br><small>（${MANAGER_SKILLS[o.id].desc}）</small></div>
+  $('modalBox').innerHTML = `<div class="text">${fill(TEXTS.skillFull, { skill: MANAGER_SKILLS[o.id].name })}</div>
     <div class="choices">${season.managerSkills.map(x => `<button data-sk="${x.id}">${fill(TEXTS.skillRelease, { skill: MANAGER_SKILLS[x.id].name })}<br><small>${x.until}年目まで</small></button>`).join('')}<button id="skip">${TEXTS.skillSkip}</button></div>`;
   $('modal').classList.remove('hidden');
   const done = (id: string | null) => {
@@ -390,9 +388,9 @@ function openMatch() {
     const ps = season.squad.players.filter(p => !p.retired);
     const libs = ps.filter(p => reg.includes(p.id) && isLibero(p)).length;
     const regHtml = pm.limit
-      ? `<div class="text" style="font-size:13px">登録 ${reg.length}/${SQUAD_LIMIT.size}人（リベロ ${libs}/${SQUAD_LIMIT.libero}人）。押すと入れ替え</div>
+      ? `<div class="text" style="font-size:13px">登録 ${reg.length}/${SQUAD_LIMIT.size}人（リベロ ${libs}/${SQUAD_LIMIT.libero}人）</div>
          <div class="reg">${ps.map(p => `<button class="${reg.includes(p.id) ? 'on' : 'off'}" data-reg="${p.id}">${p.number} ${p.name} ${ROLE_NAME[bestRole(p)].slice(0, 3)}</button>`).join('')}</div>`
-      : '<div class="text" style="font-size:13px">練習試合は全員が出られます</div>';
+      : '';
     let err = '';
     try { season.matchSetup(reg); } catch (e) { err = (e as Error).message; }
     $('modalBox').innerHTML = `<div class="text">${pm.title}：${pm.opponent.name}（評判 ${schoolRankName(pm.opponent.strength)}・強さ ${abilityRank(pm.opponent.strength)}${Math.round(pm.opponent.strength)}）／${career.school.name}（評判 ${rankName(season.reputation.points)}・強さ ${abilityRank(season.ownStrength())}${Math.round(season.ownStrength())}）／${pm.bestOf}セットマッチ</div>
@@ -500,7 +498,7 @@ function openMenu() {
 
 /** チーム方針（出やすいカードが変わる） */
 function openPolicy() {
-  $('modalBox').innerHTML = `<div class="who">チーム方針</div><div class="text" style="font-size:13px">方針に合う練習のカードが手札に出やすくなります</div>
+  $('modalBox').innerHTML = `<div class="who">チーム方針</div>
     <div class="choices" style="justify-content:flex-start">${(Object.keys(POLICY) as TeamPolicy[]).map(k => `<button class="${season.policy === k ? 'on' : 'off'}" data-policy="${k}">${POLICY[k].name}</button>`).join('')}</div>
     <div class="choices"><button id="close">閉じる</button></div>`;
   for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-policy]'))) {
@@ -516,7 +514,7 @@ function openPolicy() {
 ($('nextYear') as HTMLButtonElement).onclick = () => {
   const money = season.money;
   season = career.nextYear();
-  log.push(`${season.year}年目が始まりました（評判 ${rankName(season.reputation.points)}、部費 ${(season.money - money).toLocaleString()}円）`);
+  log.push(`${season.year}年目　評判 ${rankName(season.reputation.points)}・部費 ${(season.money - money).toLocaleString()}円`);
   if (career.expired.length) log.push(`監督特能が失効しました：${career.expired.map(id => MANAGER_SKILLS[id].name).join('・')}`);
   showMessages(career.expiredMessages, render);
   render();
@@ -544,7 +542,7 @@ function openNewGame() {
   $('modalBox').innerHTML = `<div class="who">新しく始める</div>
     <div class="text">学校の名前</div>
     <input id="schoolName" class="field" maxlength="16" value="" placeholder="例：桜坂高校" />
-    <div class="text">県（名前だけが変わります。大会の中身はどの県も同じ）</div>
+    <div class="text">県</div>
     <select id="pref" class="field">${PREFECTURES.map(p => `<option value="${p.id}" ${p.id === 'tokyo' ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
     <div id="nameMsg" class="text" style="font-size:13px;color:var(--wb-red)"></div>
     <div class="choices"><button id="startGo" class="on">この名前で始める</button><button id="startBack" class="off">やめる</button></div>`;
@@ -580,17 +578,17 @@ function openRename() {
 
 /** セーブの書き出し・読み込み（PCとスマホの間で移すため） */
 function openSaveMenu() {
-  $('modalBox').innerHTML = `<div class="text">書き出し：下の文字列を全部コピーして、移したい端末の「読み込み」に貼り付けてください</div>
+  $('modalBox').innerHTML = `<div class="who">書き出し</div>
     <textarea id="exportText" readonly style="height:60px;font-size:10px">${exportSave(career)}</textarea>
     <div class="choices"><button id="copy">コピー</button></div>
-    <div class="text">読み込み：書き出した文字列を貼り付けてください（今のセーブは上書きされます）</div>
+    <div class="who">読み込み</div>
     <textarea id="importText" style="height:50px;font-size:10px"></textarea>
     <div id="saveMsg" class="text" style="font-size:13px"></div>
-    <div class="choices"><button id="doImport">読み込む</button><button id="close">閉じる</button></div>`;
+    <div class="choices"><button id="doImport">読み込む（今のセーブに上書き）</button><button id="close">閉じる</button></div>`;
   $('modal').classList.remove('hidden');
   ($('copy') as HTMLButtonElement).onclick = async () => {
     const t = ($('exportText') as HTMLTextAreaElement);
-    try { await navigator.clipboard.writeText(t.value); $('saveMsg').textContent = 'コピーしました'; } catch { t.select(); $('saveMsg').textContent = '選んだ文字列をコピーしてください'; }
+    try { await navigator.clipboard.writeText(t.value); $('saveMsg').textContent = 'コピーしました'; } catch { t.select(); $('saveMsg').textContent = 'コピーできませんでした'; }
   };
   ($('doImport') as HTMLButtonElement).onclick = () => {
     try {
@@ -611,7 +609,7 @@ function openSaveMenu() {
 function openTitle() {
   const t = $('title');
   t.innerHTML = `<div class="board"><div class="smudge" aria-hidden="true"><i class="erase e1"></i><i class="streak s1"></i><i class="dust"></i></div>
-    <h1>高校バレー監督ゲーム</h1><div class="subt">（題は仮です）</div>
+    <h1>高校バレー監督ゲーム</h1>
     ${saved ? `<div class="subt">セーブ：${season.year}年目 ${season.date.month}月${season.date.day}日</div>` : ''}
     <div class="btns">${saved ? '<button id="tCont" class="pill red">続きから</button>' : ''}<button id="tNew" class="pill${saved ? ' ghost' : ' red'}">最初から</button></div></div>`;
   t.classList.remove('hidden');

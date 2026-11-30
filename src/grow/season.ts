@@ -470,7 +470,7 @@ export class Season {
     this.cardEff = null;
     if (card.special === 'instruction') {
       this.practiceOpen = true;
-      return { moved: 0, practiceOpen: true, notes: ['練習指示カード：練習指示を変えられます'] };
+      return { moved: 0, practiceOpen: true, notes: ['練習指示カード'] };
     }
     if (card.special === 'rest') {
       // 休養：書いてある日数だけ進み、その間は練習しないで体力が回復する。数人の信頼度が少し上がる
@@ -481,7 +481,7 @@ export class Season {
       for (let k = 0; k < n; k++) got.push(...ps.splice(Math.floor(this.rng.range(0, ps.length)), 1));
       for (const p of got) p.trust = Math.min(TRUST.max, p.trust + REST_TRUST.delta);
       const r = this.move(card.days, null);
-      r.notes.unshift(`休養：${got.map(p => p.name).join('・')}の信頼が少し上がった`);
+      r.notes.unshift('休養');
       return r;
     }
     if (card.special === 'matchOffer') {
@@ -822,7 +822,7 @@ export class Season {
     const result = learnSkill(this.managerSkills, id, this.year);
     if (result === 'full') {
       this.skillOffer = { id, source };
-      notes.push(`${SOURCE_NAME[source]}：監督特能「${skill}」を覚えられる（3つ持っているので入れ替えるか見送るかを選ぶ）`);
+      notes.push(`${SOURCE_NAME[source]}：監督特能「${skill}」`);
       this.say(fill(TEXTS.skillFull, { skill }));
       return;
     }
@@ -913,7 +913,7 @@ export class Season {
   /** 月初め：練習指示を変えられるようにする。合宿の1ヶ月前なら、開催するかの返事を待つ */
   private openMonth(notes: string[]) {
     this.practiceOpen = true;
-    notes.push('月初め：練習指示を変えられます');
+    notes.push('月初め');
   }
 
   /** 1日が過ぎる：練習（体力が減る）か休み（体力が回復する）。調子が少し変わる */
@@ -1024,14 +1024,14 @@ export class Season {
       // マネージャーも毎年1人入る
       const m = newManager(this.rng, this.year, [...this.squad.players.map(p => p.name), ...this.staff.managers.map(x => x.name)]);
       this.staff.managers.push(m);
-      notes.push(`新しいマネージャー（${m.name}）が入部しました`);
+      notes.push(`マネージャーに${m.name}が入部しました`);
     } else if (id === 'physical') {
       this.measured = measure(this.squad, this.year);
       notes.push(`身体測定：${this.measured.length ? this.measured.map(m => `${this.squad.players.find(p => p.id === m.id)!.number}番 +${m.cm}cm`).join('、') : '身長が伸びた選手はいません'}`);
     } else if (id === 'retire') {
       const n = this.squad.players.filter(p => gradeOf(p, this.year) >= 3 && !p.retired);
       for (const p of n) p.retired = true;
-      notes.push(`3年生${n.length}人が引退しました（卒業までは試合にも練習にも出ません）`);
+      notes.push(`3年生${n.length}人が引退しました`);
     } else if (id === 'campSummer' || id === 'campWinter') {
       const k = id === 'campSummer' ? 'summer' : 'winter';
       notes.push(`${CAMP[k].name}が始まりました`);
@@ -1041,7 +1041,7 @@ export class Season {
       notes.push(`3年生${this.graduates.length}人が卒業しました`);
       // 3年生のマネージャーも卒業する（あいさつの文章は後で）
       const leaving = this.staff.managers.filter(m => this.year - m.enrollYear + 1 >= 3);
-      for (const m of leaving) notes.push(`マネージャー（${m.name}）が卒業しました`);
+      for (const m of leaving) notes.push(`マネージャーの${m.name}が卒業しました`);
       this.staff.managers = this.staff.managers.filter(m => !leaving.includes(m));
     }
     return true;

@@ -27,7 +27,7 @@ export const TEXTS = {
   coachLine: '{school}の監督「いい試合でした。うちでやっている作戦、よかったら参考にしてください」',
   cupGot: '{cup}での戦いを通して、監督特能『{skill}』をつかんだ！',
   skillGot: '監督特能『{skill}』を覚えた！',
-  skillRefresh: '監督特能『{skill}』を磨き直した！（期限が延びた）',
+  skillRefresh: '監督特能『{skill}』を磨き直した！',
   skillExpire: [
     '戦術の流行が変わり、監督特能『{skill}』が通用しなくなった……',
     '他校に研究され、監督特能『{skill}』が通用しなくなった……',

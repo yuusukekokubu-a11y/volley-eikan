@@ -312,10 +312,10 @@ function renderLineup() {
       <div class="hint">監督特能は試作用に3つまで選べる（獲得・失効は育成の段階で作る）</div>`
     : `<div class="hint">監督特能：${managerSkills.map(id => MANAGER_SKILLS[id].name).join('・') || 'なし'}</div>`;
   $('stopRight').innerHTML = `${skillRow}${scoutingHtml()}
-    <div class="hint">2か所を続けて押すと入れ替え（控え→位置・リベロで先発と交代）</div>
+    ${embed ? '' : '<div class="hint">2か所を続けて押すと入れ替え（控え→位置・リベロで先発と交代）</div>'}
     <div class="brow"><span class="label">控え</span><span class="picklist">${benchRows || '－'}</span></div>
     ${tacticsHtml(team.tactics)}`;
-  mountRoster($('stopRight'), rosterParts(team, match.bench[OWN], match.fatigue, 'pregame'), '<div class="hint">行を押すと選手の詳細</div>');
+  mountRoster($('stopRight'), rosterParts(team, match.bench[OWN], match.fatigue, 'pregame'));
 
   // 試合の形（試合前だけ）。並びを保ったまま作り直す
   for (const b of Array.from($('stopLeft').querySelectorAll<HTMLButtonElement>('button[data-best]'))) {
@@ -438,7 +438,7 @@ function renderStopMain() {
     <div class="card">${rotationHtml(g)}</div>`;
   const team = g.teams[OWN];
   $('stopRight').innerHTML = '';
-  mountRoster($('stopRight'), rosterParts(team, g.bench[OWN], g.fatigue, 'stop'), '<div class="hint">薄い行は控え。行を押すと選手の詳細</div>');
+  mountRoster($('stopRight'), rosterParts(team, g.bench[OWN], g.fatigue, 'stop'));
   const box = $('stopButtons');
   box.innerHTML = '';
   box.append(
@@ -457,8 +457,7 @@ function buffsHtml(g: SetGame): string {
     // かかっている側：自分たちへの上乗せは使った側、相手へのものは使われた側
     const user = MANAGER_SKILLS[Object.keys(MANAGER_SKILLS).find(id => MANAGER_SKILLS[id].name === b.name) ?? '']?.opp ? (b.team === 'A' ? 'B' : 'A') : b.team;
     const target = b.targetId ? `→${TEAM_NAME[b.team]}${[...g.teams[b.team].rotation.map(s => s.player)].find(p => p.id === b.targetId)?.number ?? ''}番` : '';
-    const left = Number.isFinite(b.left) ? `（残り${b.left}ラリー）` : '（このセットの間）';
-    return `${TEAM_NAME[user as TeamId]}の${b.name}${target}${left}`;
+    return `${TEAM_NAME[user as TeamId]}の${b.name}${target}`;
   });
   return `<br><span class="hint">効いている：${list.join('・')}</span>`;
 }
@@ -467,7 +466,7 @@ function buffsHtml(g: SetGame): string {
 function chooseInstinct() {
   const cur: Tactics = { ...game!.teams[OWN].tactics };
   const draw = () => {
-    $('stopRight').innerHTML = '<div class="hint">勝負勘：次の1ラリーだけ方針を変える（1試合1回）</div>' + tacticsHtml(cur);
+    $('stopRight').innerHTML = '<div class="hint">勝負勘</div>' + tacticsHtml(cur);
     bindTactics($('stopRight'), (k, v) => {
       (cur as unknown as Record<string, string>)[k] = v;
       draw();
@@ -482,12 +481,12 @@ function chooseInstinct() {
 
 /** タイムアウト：監督特能を1つ選ぶ → 方針を変える */
 function chooseSkill() {
-  $('stopRight').innerHTML = `<div class="hint">監督特能を1つ選ぶ（効果は次の5ラリー）</div><div class="picklist" id="skills"></div>`;
+  $('stopRight').innerHTML = `<div class="hint">監督特能</div><div class="picklist" id="skills"></div>`;
   for (const s of game!.timeoutChoices()) {
     const b = document.createElement('button');
     b.className = 'pick';
     const ace = s.oppAceOnly ? aceOf(game!.teams.B) : undefined;
-    b.innerHTML = `${s.name}<br><small>${s.desc}${ace ? `（今なら青${ace.number}番）` : ''}</small>`;
+    b.innerHTML = `${s.name}${ace ? `<br><small>青${ace.number}番</small>` : ''}`;
     b.onclick = () => chooseTactics(s.id);
     $('skills').appendChild(b);
   }
@@ -497,7 +496,7 @@ function chooseSkill() {
 function chooseTactics(skillId: string) {
   const cur: Tactics = { ...game!.teams[OWN].tactics };
   const draw = () => {
-    $('stopRight').innerHTML = '<div class="hint">方針を変える（変えなければそのまま）</div>' + tacticsHtml(cur);
+    $('stopRight').innerHTML = '<div class="hint">方針</div>' + tacticsHtml(cur);
     bindTactics($('stopRight'), (k, v) => {
       (cur as unknown as Record<string, string>)[k] = v;
       draw();
@@ -519,7 +518,7 @@ function chooseOut() {
   const g = game!;
   const outs = [...new Set(g.validSubs().map(s => s.outId))];
   const team = g.teams[OWN];
-  $('stopRight').innerHTML = '<div class="hint">下がる選手を選ぶ</div><div class="picklist" id="outs"></div>';
+  $('stopRight').innerHTML = '<div class="hint">下がる選手</div><div class="picklist" id="outs"></div>';
   for (const id of outs) {
     const sl = team.rotation.find(s => s.player.id === id)!;
     const b = document.createElement('button');
@@ -535,8 +534,8 @@ function chooseIn(outId: string) {
   const g = game!;
   const ins = g.validSubs().filter(s => s.outId === outId).map(s => s.inId);
   const pinch = new Set(g.validPinch().filter(s => s.outId === outId).map(s => s.inId));
-  $('stopRight').innerHTML = `<div class="hint">入る選手を選ぶ</div><div class="picklist" id="ins"></div>
-    ${pinch.size ? '<div class="hint">サーブの間だけ（ピンチサーバー）：サイドアウトしたら自動で戻る。交代は2回分</div><div class="picklist" id="pins"></div>' : ''}`;
+  $('stopRight').innerHTML = `<div class="hint">入る選手</div><div class="picklist" id="ins"></div>
+    ${pinch.size ? '<div class="hint">ピンチサーバー</div><div class="picklist" id="pins"></div>' : ''}`;
   for (const id of ins) {
     const p = g.bench[OWN].find(x => x.id === id)!;
     const b = document.createElement('button');
