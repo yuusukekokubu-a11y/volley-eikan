@@ -112,6 +112,18 @@ function dayCol(d: BoardDay, here: boolean, pv: LandingPreview | null): string {
 const CLIP = ['#d63a30', '#2f6fd6', '#2f9a55', '#f4c430', '#ec7a26'];
 const TILT = [-2.5, 1.4, 1.8, -1.2, 2.6];
 
+/** 練習効率（アップ・ダウンとあと何回）を、同じものごとにまとめる。全員なら「全員」 */
+function efficiencyNotes(): string[] {
+  const act = season.squad.players.filter(p => !p.retired);
+  const groups = new Map<string, string[]>();
+  for (const p of act) {
+    if (!p.efficiency) continue;
+    const key = `練習効率${p.efficiency.mul > 1 ? 'アップ' : 'ダウン'} あと${p.efficiency.left}回`;
+    groups.set(key, [...(groups.get(key) ?? []), p.name]);
+  }
+  return [...groups].map(([key, names]) => `${names.length === act.length ? '全員' : names.join('・')}：${key}`);
+}
+
 /** 部員の一覧（全画面）が開いているか */
 let squadOpen = false;
 
@@ -150,7 +162,8 @@ function render() {
       note.push(`「${nm} ${c.days}」→ <em>${ld.month}/${ld.day}</em> に止まる${why}${pv.pauses.length ? '（月初めで一時停止）' : ''}${pv.lanes.length > 1 ? '（道はこの後で選ぶ）' : ''}`);
     } else note.push(`「${nm}」：進まずに使う`);
     note.push('もう一度押すと進む');
-  } else if (season.practiceOpen) note.push('練習指示を変えられます（部員から）');
+  } else if (season.practiceOpen) note.push('練習指示を変える日');
+  if (!season.over && selectedCard === null) note.push(...efficiencyNotes());
   const m = season.scheduledMatch;
   if (m && !season.over) note.push(`練習試合 ${season.board[m.day].month}/${season.board[m.day].day}（${WD[season.weekday(m.day)]}）`);
   $('planNote').innerHTML = note.join('　');
@@ -306,15 +319,17 @@ function openSkillOffer() {
 function openEvent() {
   const ev = season.pending!;
   const choices = ev.def.choices ?? [];
-  $('modalBox').innerHTML = `<div class="text">${ev.text}</div><div class="choices" id="choices"></div>`;
+  const who = ev.def.speaker === 'manager' ? `<div class="who">${leadManager(season.staff)?.name ?? 'マネージャー'}</div>` : '';
+  $('modalBox').innerHTML = `${who}<div class="text">${ev.text}</div><div class="choices" id="choices"></div>`;
   choices.forEach((c, i) => {
     const b = document.createElement('button');
     b.textContent = c.label;
     b.onclick = () => {
       $('modal').classList.add('hidden');
-      log.push(`イベント：${c.label}`);
+      log.push(c.label);
       season.choose(i);
-      nextModal();
+      // 選んだ後の文章（特訓の結果など）を出してから次へ
+      showMessages(season.takeMessages(), () => { nextModal(); render(); });
       render();
     };
     $('choices').appendChild(b);

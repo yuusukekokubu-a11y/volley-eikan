@@ -144,7 +144,7 @@ export function playerDetailHtml(p: Player, ctx: RowContext): string {
     <div class="pd-sec"><div class="pd-abil">${ABILITY_KEYS.map(k => `<div><span class="lbl">${ABILITY_NAME[k]}</span>${abilityHtml(p[k])}</div>`).join('')}</div></div>
     <div class="pd-sec"><span class="lbl">適性</span><span class="pd-apt">${roles.map(r => `<span>${ROLE_SHORT[r]}${aptMarkHtml(p.aptitude[r])}</span>`).join('')}</span></div>
     <div class="pd-sec"><div class="lbl">特能</div><div class="pd-traits">${traits.length ? traits.map(traitChip).join('') : '<span class="none">なし</span>'}</div></div>
-    ${grow ? `<div class="pd-sec"><span class="lbl">体力</span><span class="bar"><i style="width:${Math.round(p.energy)}%"></i></span> ${Math.round(p.energy)}　<span class="lbl">練習指示</span>${ctx.practice ?? ''}</div>` : ''}
+    ${grow ? `<div class="pd-sec"><span class="lbl">体力</span><span class="bar"><i style="width:${Math.round(p.energy)}%"></i></span> ${Math.round(p.energy)}　<span class="lbl">練習指示</span>${ctx.practice ?? ''}${p.efficiency ? `　<span class="eff ${p.efficiency.mul > 1 ? 'up' : 'down'}">練習効率${p.efficiency.mul > 1 ? 'アップ' : 'ダウン'} あと${p.efficiency.left}回</span>` : ''}</div>` : ''}
     ${ctx.tired ? `<div class="pd-sec">${ctx.tired}</div>` : ''}
     <div class="pd-sec"><span class="lbl">通算</span>${st.matches}試合・${st.sets}セット・スパイク得点 ${st.kills}・ブロック得点 ${st.blockPoints}・サービスエース ${st.aces}</div>
   </div>`;

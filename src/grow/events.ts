@@ -7,11 +7,12 @@
 //   何が起きるか … 文章（{name} は対象の選手の名前、{number} は背番号に置き換える）
 //   選択肢       … それぞれに効果（決まった種類の組み合わせ）。選択肢がなければ、すぐに効果をかける
 
-import { addAbilityExp, gradeOf } from '../sim/player';
+import { addAbilityExp, gradeOf, TRAIN_KEYS } from '../sim/player';
 import type { Rng } from '../sim/rng';
 import type { Player, Role, TrainKey } from '../sim/types';
 import type { PanelKind } from './board';
-import { ENERGY } from './constants';
+import { EFFICIENCY, ENERGY } from './constants';
+import { addEfficiency } from './practice';
 
 /** 条件 */
 export type Cond =
@@ -22,7 +23,10 @@ export type Cond =
   | { kind: 'energyBelow'; value: number }   // 対象の選手の育成用の体力
   | { kind: 'moneyAtLeast'; value: number };
 
-/** 効果。target を省くと、対象の選手（いなければチーム全体） */
+/**
+ * 効果。target を省くと、対象の選手（いなければチーム全体）。
+ * 'group' はイベントで選んだ何人か（EventDef.group）、{ random: [最小, 最大] } はその場でランダムに選ぶ何人か
+ */
 export type Effect = (
   | { kind: 'ability'; key: TrainKey; delta: number }       // 能力を直接上下
   | { kind: 'exp'; key: TrainKey; amount: number }          // 能力の経験（端数がたまると上がる）
@@ -35,7 +39,18 @@ export type Effect = (
   | { kind: 'gainTrait'; id: string }                       // 特能を覚える
   | { kind: 'money'; delta: number }                        // お金（稼ぎ方は「練習」の段階で相談。今は種類として持つだけ）
   | { kind: 'flag'; name: string; value: boolean }          // 印（後のイベントの条件に使う）
-) & { target?: 'subject' | 'team' };
+  | { kind: 'efficiency'; dir: 'up' | 'down'; size: 'small' | 'normal' | 'big'; uses: 1 | 2 } // 練習効率（倍率は決まった値）
+  | { kind: 'energyFull' }                                  // 体力が回復する（満タンまで）
+  | { kind: 'focusExp'; amount: number }                    // 練習指示の能力に経験（おまかせなら6能力に等分）
+  | { kind: 'abilityDown'; amount: number }                 // ランダムな能力1つが少し下がる
+) & { target?: 'subject' | 'team' | 'group' | { random: [number, number] } };
+
+/** 白パネルなどの結果（場面は同じで、結果が分かれる）。文章と効果 */
+export interface EventResult {
+  text: string;
+  effects: Effect[];
+  weight?: number;
+}
 
 export interface Choice {
   label: string;
@@ -54,6 +69,16 @@ export interface EventDef {
   subject?: Cond[];
   /** 同じきっかけの中での選ばれやすさ */
   weight?: number;
+  /** 話し手（マネージャーの台詞など。省くと地の文） */
+  speaker?: 'manager';
+  /** 何人かを選ぶイベント（「〇〇たちが」）：ランダムに [最小, 最大] 人。対象の選手は最初の1人、{name2} は2人目 */
+  group?: [number, number];
+  /** 対象の選手の選び方：lowEnergy は体力が低い選手ほど選ばれやすい */
+  subjectBy?: 'lowEnergy';
+  /** 結果が分かれるイベント（白パネル）。重みで1つ選び、その文章も出す */
+  results?: EventResult[];
+  /** 仕組みの側で中身を作るイベント（特訓：3人から1人を選ぶ） */
+  special?: 'training';
   text: string;
   choices?: Choice[];
   effects?: Effect[];
@@ -72,7 +97,11 @@ export interface EventWorld {
 export interface PendingEvent {
   def: EventDef;
   subjectId?: string;
+  /** 何人かを選ぶイベントの選手 */
+  groupIds?: string[];
   text: string;
+  /** 結果が分かれるイベントで、選ばれた結果の文章（効果をかけた後に入る） */
+  resultText?: string;
 }
 
 const bestRole = (p: Player): Role => (Object.entries(p.aptitude) as [Role, number][]).sort((a, b) => b[1] - a[1])[0][0];
@@ -95,20 +124,40 @@ export function pickEvent(defs: EventDef[], trigger: { panel?: PanelKind; fixed?
     const hit = trigger.fixed ? def.trigger.fixed === trigger.fixed : !!trigger.panel && !!def.trigger.panel?.includes(trigger.panel);
     if (!hit) continue;
     if (!(def.when ?? []).every(c => checkCond(c, w))) continue;
+    if (def.group && w.players.length < def.group[0]) continue;
     if (def.subject) {
       const ok = w.players.filter(p => def.subject!.every(c => checkCond(c, w, p)));
       if (!ok.length) continue;
-      cands.push({ def, subject: ok[Math.floor(rng.range(0, ok.length)) % ok.length] });
+      const subject = def.subjectBy === 'lowEnergy'
+        ? rng.weighted(ok.map(p => ({ item: p, w: ENERGY.max + 10 - p.energy })))!
+        : ok[Math.floor(rng.range(0, ok.length)) % ok.length];
+      cands.push({ def, subject });
     } else cands.push({ def });
   }
   if (!cands.length) return null;
   const pick = rng.weighted(cands.map(c => ({ item: c, w: c.def.weight ?? 1 })))!;
+  // 何人かを選ぶイベント：対象の選手は最初の1人
+  let group: Player[] | undefined;
+  if (pick.def.group) {
+    group = pickSome(w.players, pick.def.group, rng);
+    return start(pick.def, group[0], group);
+  }
   return start(pick.def, pick.subject);
 }
 
-function start(def: EventDef, subject?: Player): PendingEvent {
-  const text = def.text.replaceAll('{name}', subject?.name ?? '').replaceAll('{number}', subject ? String(subject.number) : '');
-  return { def, subjectId: subject?.id, text };
+/** ランダムに [最小, 最大] 人を選ぶ（かぶらない） */
+export function pickSome(players: Player[], [min, max]: [number, number], rng: Rng): Player[] {
+  const pool = [...players];
+  const n = Math.min(pool.length, min + Math.floor(rng.range(0, max - min + 1)));
+  const out: Player[] = [];
+  for (let k = 0; k < n; k++) out.push(...pool.splice(Math.floor(rng.range(0, pool.length)), 1));
+  return out;
+}
+
+function start(def: EventDef, subject?: Player, group?: Player[]): PendingEvent {
+  const text = def.text.replaceAll('{name}', subject?.name ?? '').replaceAll('{name2}', group?.[1]?.name ?? '')
+    .replaceAll('{number}', subject ? String(subject.number) : '');
+  return { def, subjectId: subject?.id, groupIds: group?.map(p => p.id), text };
 }
 
 /** 怪我の起きやすさ：体力が低いほど高い（体力0で ENERGY.injuryLowMul 倍） */
@@ -118,10 +167,14 @@ export function injuryChance(base: number, energy: number): number {
 }
 
 /** 効果をかける。怪我のように確率で起きる効果には rng を使う */
-export function applyEffects(effects: Effect[], w: EventWorld, subjectId: string | undefined, rng: Rng) {
+export function applyEffects(effects: Effect[], w: EventWorld, subjectId: string | undefined, rng: Rng, groupIds?: string[]) {
   const subject = w.players.find(p => p.id === subjectId);
   for (const e of effects) {
-    const targets = e.target === 'team' || !subject ? w.players : [subject];
+    const t = e.target;
+    const targets = t === 'team' ? w.players
+      : t === 'group' ? w.players.filter(p => groupIds?.includes(p.id))
+      : typeof t === 'object' ? pickSome(w.players, t.random, rng)
+      : subject ? [subject] : w.players;
     switch (e.kind) {
       case 'money': w.money += e.delta; continue;
       case 'flag': w.flags[e.name] = e.value; continue;
@@ -142,6 +195,19 @@ export function applyEffects(effects: Effect[], w: EventWorld, subjectId: string
         }
         case 'traitProgress': p.traitProgress[e.id] = (p.traitProgress[e.id] ?? 0) + e.delta; break;
         case 'gainTrait': if (!p.traits.includes(e.id)) p.traits.push(e.id); break;
+        case 'efficiency': addEfficiency(p, EFFICIENCY[e.dir][e.size], e.uses); break;
+        case 'energyFull': p.energy = ENERGY.max; break;
+        case 'focusExp': {
+          const f = p.practice.focus;
+          if (f === 'auto') for (const k of TRAIN_KEYS) addAbilityExp(p, k, e.amount / TRAIN_KEYS.length);
+          else addAbilityExp(p, f, e.amount);
+          break;
+        }
+        case 'abilityDown': {
+          const k = rng.pick(TRAIN_KEYS);
+          p[k] = Math.max(1, p[k] - e.amount);
+          break;
+        }
       }
     }
   }
@@ -153,7 +219,13 @@ export function applyEffects(effects: Effect[], w: EventWorld, subjectId: string
 export function resolveEvent(ev: PendingEvent, w: EventWorld, defs: EventDef[], rng: Rng, index?: number): PendingEvent | null {
   const choice = ev.def.choices && index !== undefined ? ev.def.choices[index] : undefined;
   if (ev.def.choices?.length && !choice) throw new Error('選択肢を選んでください');
-  applyEffects(choice ? choice.effects : ev.def.effects ?? [], w, ev.subjectId, rng);
+  applyEffects(choice ? choice.effects : ev.def.effects ?? [], w, ev.subjectId, rng, ev.groupIds);
+  // 結果が分かれるイベント：重みで1つ選んで、その効果もかける
+  if (ev.def.results?.length) {
+    const res = rng.weighted(ev.def.results.map(x => ({ item: x, w: x.weight ?? 1 })))!;
+    applyEffects(res.effects, w, ev.subjectId, rng, ev.groupIds);
+    ev.resultText = res.text.replaceAll('{name}', w.players.find(p => p.id === ev.subjectId)?.name ?? '');
+  }
   const nextId = choice?.next;
   if (!nextId) return null;
   const next = defs.find(d => d.id === nextId);
@@ -161,5 +233,5 @@ export function resolveEvent(ev: PendingEvent, w: EventWorld, defs: EventDef[], 
   return start(next, w.players.find(p => p.id === ev.subjectId));
 }
 
-/** ゲームに出るイベント（中身は「イベントの中身の作り方」で入れる。今は空） */
-export const EVENTS: EventDef[] = [];
+/** ゲームに出るイベント（中身は「イベントの中身の作り方」で入れる。docs/events/ の骨組みから） */
+export { PANEL_EVENTS as EVENTS } from './panelEvents';

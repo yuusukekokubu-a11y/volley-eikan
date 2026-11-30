@@ -6,13 +6,13 @@
 
 import { Rng } from '../sim/rng';
 import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
-import { gradeOf } from '../sim/player';
+import { gradeOf, TRAIN_KEYS } from '../sim/player';
 import { TRUST } from '../sim/constants';
 import { TRAITS } from '../sim/traits';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { campOf, dateOf, indexOf, makeBoard, weekdayOf, type BoardDay, type Panel } from './board';
 import { drawCard, PRACTICE, type Card, type PracticeDef, type TeamPolicy } from './cards';
-import { CAMP, DAYS_IN_YEAR, ENERGY, FIXED_EVENTS, HAND, MONEY, PRACTICE_MATCH, SATURDAY, SCHOOLS, TOURNAMENTS, REPUTATION, REST_TRUST, YELLOW_BONUS, type TournamentDef } from './constants';
+import { CAMP, DAYS_IN_YEAR, ENERGY, FIXED_EVENTS, HAND, MONEY, PRACTICE_MATCH, SATURDAY, SCHOOLS, TOURNAMENTS, REPUTATION, REST_TRUST, EVENT_AMOUNTS, EFFICIENCY, YELLOW_BONUS, type TournamentDef } from './constants';
 import { autoLineup, autoRegister, checkRegistration, makeNationals, makePrefecture, makeSchoolPlayers, randomTactics, teamStrength, type School } from './school';
 import { Tournament, type BoutSim, type Entry, type TournamentData } from './tournament';
 import { applyMatchExp, outcomeOf, runMatch, setCount, type MatchOutcome } from './matchplay';
@@ -20,9 +20,10 @@ import { addReputation, learnSkill, rankOf, rollSkill, type OwnedSkill, type Rep
 import type { MatchOptions } from '../sim/game';
 import { SURNAMES } from './names';
 import { fill, TEXTS, type Message } from './texts';
-import { applyPractice, dailyCondition, EQUIPMENT, gymLevel } from './practice';
+import { addEfficiency, applyPractice, dailyCondition, EQUIPMENT, gymLevel } from './practice';
+import { TRAINING_TEXT } from './panelEvents';
 import { bestRole, enroll, graduate, measure, type Graduate } from './roster';
-import { EVENTS, pickEvent, resolveEvent, type EventDef, type EventWorld, type PendingEvent } from './events';
+import { EVENTS, pickEvent, pickSome, resolveEvent, type EventDef, type EventWorld, type PendingEvent } from './events';
 
 /** 練習を渡す口：使ったカードの練習・練習した日数・経験値の倍率（黄パネルで増える）・練習した選手 */
 export type PracticeHook = (practice: PracticeDef, days: number, mul: number, players: Player[]) => void;
@@ -213,11 +214,13 @@ export interface SeasonData {
   scheduledMatch: ScheduledMatch | null;
   matchChoices: MatchOpponent[] | null;
   matchInvite: MatchOpponent | null;
+  cardEff?: Record<string, number> | null;
 }
 
 interface SavedEvent {
   defId: string;
   subjectId?: string;
+  groupIds?: string[];
   text: string;
 }
 
@@ -268,6 +271,9 @@ export class Season {
   practiceOpen = true;
   /** 見せる文章（次の行動の結果で返す） */
   private outbox: Message[] = [];
+  /** 今使っている練習カードで効く練習効率（選手ごと。カードを使った時に取り出す） */
+  private cardEff: Record<string, number> | null = null;
+  private readonly effOf = (p: Player): number => this.cardEff?.[p.id] ?? 1;
   /** 合宿の最後の日を過ぎた（その日の練習の後に、終わりの台詞を出す） */
   private campEnding = false;
   /** 県内の学校 */
@@ -461,6 +467,7 @@ export class Season {
     if (!this.canUse(card)) throw new Error(this.scheduledMatch ? 'もう練習試合の予定があります' : '大会が近いので、練習試合は申し込めません');
     this.hand.splice(i, 1);
     this.hand.push(this.draw());
+    this.cardEff = null;
     if (card.special === 'instruction') {
       this.practiceOpen = true;
       return { moved: 0, practiceOpen: true, notes: ['練習指示カード：練習指示を変えられます'] };
@@ -482,6 +489,14 @@ export class Season {
       return { moved: 0, matchChoices: this.matchChoices, notes: ['練習試合申し込みカード'], messages: [{ text: TEXTS.matchAsk }] };
     }
     this.practiceOpen = false;
+    // 練習効率：このカードで使う分を取り出し、残りの回数を1つ減らす（イベントで足された効き目は次の練習カードから）
+    this.cardEff = {};
+    for (const p of this.active()) {
+      if (!p.efficiency) continue;
+      this.cardEff[p.id] = p.efficiency.mul;
+      p.efficiency.left--;
+      if (p.efficiency.left <= 0) p.efficiency = null;
+    }
     return this.move(card.days, card);
   }
 
@@ -539,12 +554,42 @@ export class Season {
   /** 起きているイベントの選択肢を選ぶ。続けて起きるイベントがあれば、それを返す */
   choose(index?: number): PendingEvent | null {
     if (!this.pending) throw new Error('イベントは起きていません');
+    const ev = this.pending;
     const w = this.world();
-    this.pending = resolveEvent(this.pending, w, this.events, this.rng, index) ?? this.queue.shift() ?? null;
-    this.money = w.money;
-    // 待っていたイベントが選択肢のないものなら、すぐに効果をかけて次へ
-    if (this.pending && !this.pending.def.choices?.length) return this.choose();
+    if (ev.def.special === 'training') {
+      this.training(ev, index ?? 0);
+      this.pending = this.queue.shift() ?? null;
+    } else {
+      this.pending = resolveEvent(ev, w, this.events, this.rng, index) ?? this.queue.shift() ?? null;
+      this.money = w.money;
+      if (ev.resultText) this.say(ev.resultText);
+    }
+    // 待っていたイベントが選択肢のないものなら、文章を出して、すぐに効果をかけて次へ
+    if (this.pending && !this.pending.def.choices?.length) { this.say(this.pending.text, this.pending.def.speaker); return this.choose(); }
     return this.pending;
+  }
+
+  /** 特訓：選んだ選手が、信頼が高いほど成功しやすい。成功すると特能を覚える（合宿と同じ決め方）。どちらでも練習効率と信頼が上がる */
+  private training(ev: PendingEvent, index: number) {
+    const p = this.squad.players.find(x => x.id === ev.groupIds?.[index]);
+    if (!p) return;
+    const pool = blueTraitsFor(p, [...TRAIN_KEYS]);
+    const ok = pool.length > 0 && this.rng.chance(Math.min(1, EVENT_AMOUNTS.trainingBase + p.trust * EVENT_AMOUNTS.trainingPerTrust));
+    p.trust = Math.min(TRUST.max, p.trust + EVENT_AMOUNTS.trainingTrust);
+    if (ok) {
+      const t = this.rng.pick(pool);
+      p.traits.push(t.id);
+      addEfficiency(p, EFFICIENCY.up.normal, 1);
+      this.say(fill(TRAINING_TEXT.success, { name: p.name, trait: t.name }));
+    } else {
+      addEfficiency(p, EFFICIENCY.up.small, 1);
+      this.say(fill(TRAINING_TEXT.fail, { name: p.name }));
+    }
+  }
+
+  /** 見せる文章を取り出す（選択肢を選んだ後などに、画面が出す） */
+  takeMessages(): Message[] {
+    return this.drain().messages ?? [];
   }
 
   /** 練習指示を変える（月初めと、練習指示カードを使った時だけ。引退した選手は変えられない） */
@@ -885,12 +930,12 @@ export class Season {
     if (card && moved > 0) {
       const practice = PRACTICE[card.practiceId];
       const players = this.active();
-      applyPractice(players, practice, moved, this.gym);
+      applyPractice(players, practice, moved, this.gym, 1, this.effOf);
       this.onPractice?.(practice, moved, 1, players);
       notes.push(`${practice.name}を${moved}日`);
       // 合宿の間は経験が多く入る
       if (campMoved > 0) {
-        applyPractice(players, practice, campMoved, this.gym, CAMP.expMul - 1);
+        applyPractice(players, practice, campMoved, this.gym, CAMP.expMul - 1, this.effOf);
         this.onPractice?.(practice, campMoved, CAMP.expMul - 1, players);
         notes.push(`合宿で${campMoved}日`);
         this.campTrait(practice, notes);
@@ -910,8 +955,7 @@ export class Season {
       if (!this.rng.chance(CAMP.traitChance)) continue;
       const p = this.rng.pick(players);
       const role = bestRole(p);
-      const pool = Object.values(TRAITS).filter(t => t.kind === 'stat' && t.color === 'blue' && !t.upgradeOf && !t.alsoUnlocks
-        && (!t.roles || t.roles.includes(role)) && !p.traits.includes(t.id) && t.effects.some(e => practice.abilities.includes(e.ability as TrainKey)));
+      const pool = blueTraitsFor(p, practice.abilities, role);
       if (!pool.length) continue;
       const t = this.rng.pick(pool);
       p.traits.push(t.id);
@@ -932,7 +976,7 @@ export class Season {
         if (card) {
           const practice = PRACTICE[card.practiceId];
           const players = this.active();
-          applyPractice(players, practice, 1, this.gym, YELLOW_BONUS - 1);
+          applyPractice(players, practice, 1, this.gym, YELLOW_BONUS - 1, this.effOf);
           this.onPractice?.(practice, 1, YELLOW_BONUS - 1, players);
           notes.push(`黄：${practice.name}の経験値が増えた`);
         }
@@ -954,7 +998,7 @@ export class Season {
         }
         const system = this.rosterEvent(panel.fixedId ?? '', notes);
         const def = FIXED_EVENTS.find(f => f.id === panel.fixedId);
-        return this.trigger({ fixed: def?.kind ?? panel.fixedId }, system ? '' : `${name}（中身はまだありません）`, notes);
+        return this.trigger({ fixed: def?.kind ?? panel.fixedId }, system ? '' : (name ?? ''), notes);
       }
       default: {
         // 白パネル：まれに他校から練習試合の申し込み（大会が近い時・もう予定がある時は来ない）
@@ -966,7 +1010,7 @@ export class Season {
           return null;
         }
         const names: Record<string, string> = { blue: '青', red: '赤', white: '白', training: '特訓' };
-        return this.trigger({ panel: panel.kind }, `${names[panel.kind]}パネル（イベントの中身はまだありません）`, notes);
+        return this.trigger({ panel: panel.kind }, `${names[panel.kind]}パネル`, notes);
       }
     }
   }
@@ -1006,11 +1050,18 @@ export class Season {
   private trigger(t: { panel?: Panel['kind']; fixed?: string }, empty: string, notes: string[]): PendingEvent | null {
     const ev = pickEvent(this.events, t, this.world(), this.rng);
     if (!ev) { if (empty) notes.push(empty); return null; }
+    // 特訓：ランダムに選んだ何人かから1人を選ぶ（選択肢は選手の名前）
+    if (ev.def.special === 'training') {
+      const cands = pickSome(this.active(), [EVENT_AMOUNTS.trainingCandidates, EVENT_AMOUNTS.trainingCandidates], this.rng);
+      ev.groupIds = cands.map(p => p.id);
+      ev.def = trainingDef(ev.def, cands);
+    }
+    if (ev.def.speaker || !ev.def.choices?.length) notes.push(ev.text);
     // 前のイベントが選択肢を待っていれば、その後に出す
     if (this.pending) { this.queue.push(ev); return ev; }
     this.pending = ev;
-    // 選択肢のないイベントは、すぐに効果をかける
-    if (!ev.def.choices?.length) this.choose();
+    // 選択肢のないイベントは、文章を出して、すぐに効果をかける
+    if (!ev.def.choices?.length) { this.say(ev.text, ev.def.speaker); this.choose(); }
     return ev;
   }
 
@@ -1050,7 +1101,7 @@ export class Season {
   // ---------------- セーブ ----------------
 
   toData(): SeasonData {
-    const ev = (e: PendingEvent): SavedEvent => ({ defId: e.def.id, subjectId: e.subjectId, text: e.text });
+    const ev = (e: PendingEvent): SavedEvent => ({ defId: e.def.id, subjectId: e.subjectId, groupIds: e.groupIds, text: e.text });
     const tours: SeasonData['tournaments'] = {};
     for (const [id, t] of Object.entries(this.tournaments)) if (t) tours[id as TournamentDef['id']] = t.toData();
     return {
@@ -1062,6 +1113,7 @@ export class Season {
       practiceOpen: this.practiceOpen, outbox: this.outbox, campEnding: this.campEnding, tournaments: tours,
       qualified: this.qualified, tournamentDay: this.tournamentDay, pendingMatch: this.pendingMatch, repGained: this.repGained,
       skillOffer: this.skillOffer, scheduledMatch: this.scheduledMatch, matchChoices: this.matchChoices, matchInvite: this.matchInvite,
+      cardEff: this.cardEff,
     };
   }
 
@@ -1072,7 +1124,9 @@ export class Season {
     const ev = (e: SavedEvent): PendingEvent => {
       const def = events.find(x => x.id === e.defId);
       if (!def) throw new Error(`セーブのイベントが見つかりません: ${e.defId}`);
-      return { def, subjectId: e.subjectId, text: e.text };
+      // 特訓の選択肢（選手の名前）は、選んだ選手から作り直す
+      const d2 = def.special === 'training' ? trainingDef(def, d.squad.players.filter(p => e.groupIds?.includes(p.id))) : def;
+      return { def: d2, subjectId: e.subjectId, groupIds: e.groupIds, text: e.text };
     };
     const rng = new Rng(0);
     rng.state = d.rng;
@@ -1087,6 +1141,7 @@ export class Season {
       practiceOpen: d.practiceOpen, outbox: d.outbox, campEnding: d.campEnding, tournaments,
       qualified: d.qualified, tournamentDay: d.tournamentDay, pendingMatch: d.pendingMatch, repGained: d.repGained,
       skillOffer: d.skillOffer, scheduledMatch: d.scheduledMatch, matchChoices: d.matchChoices, matchInvite: d.matchInvite,
+      cardEff: d.cardEff ?? null, effOf: (p: Player) => s.cardEff?.[p.id] ?? 1,
       schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs, school: links.school, staff: links.staff,
     });
     return s;
@@ -1128,3 +1183,15 @@ export function newManager(rng: Rng, enrollYear: number, avoid: string[] = []): 
   for (let k = 0; k < 20 && avoid.includes(name); k++) name = rng.pick(SURNAMES);
   return { name, enrollYear };
 }
+
+/** 特訓のイベントに、選べる選手の名前を選択肢として足す */
+function trainingDef(def: EventDef, cands: Player[]): EventDef {
+  return { ...def, choices: cands.map(p => ({ label: p.name, effects: [] })) };
+}
+
+/** その選手が覚えられる青特能（ポジションに合うもの、持っていないもの、abilities に効くもの。金・上位のサーブは除く）：合宿・特訓 */
+export function blueTraitsFor(p: Player, abilities: TrainKey[], role = bestRole(p)) {
+  return Object.values(TRAITS).filter((t): t is Extract<typeof t, { kind: 'stat' }> => t.kind === 'stat' && t.color === 'blue' && !t.upgradeOf && !t.alsoUnlocks
+    && (!t.roles || t.roles.includes(role)) && !p.traits.includes(t.id) && t.effects.some(e => abilities.includes(e.ability as TrainKey)));
+}
+

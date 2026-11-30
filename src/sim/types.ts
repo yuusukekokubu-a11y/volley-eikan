@@ -90,6 +90,8 @@ export interface Player extends Abilities {
   retired: boolean;
   /** 卒業後の進路（決まるまでは null） */
   career: string | null;
+  /** 練習効率（イベントの効き目）：練習の経験に掛ける数と、残りの回数（練習カードを使った回数で減る）。なければ普通 */
+  efficiency?: { mul: number; left: number } | null;
   /** 練習指示：伸ばす能力（おまかせ＝カードどおり）と、練習するポジション */
   practice: { focus: TrainKey | 'auto'; position: Role };
 

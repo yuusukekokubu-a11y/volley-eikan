@@ -296,3 +296,35 @@ export const MANAGER_GAIN = {
   /** 研修会パネル・OBパネルの盤面での重み（OBパネルは卒業生がいる年だけ） */
   panel: { seminar: 2, ob: 2 },
 };
+
+/**
+ * 練習効率（spec.md）：イベントの効き目。選手ごとに持ち、練習の経験の計算にもう1つ掛ける数として入る。
+ * 倍率は決まった値（特能の段階と同じく、バランス調整では動かさない。調整はイベントの起きやすさで行う）。
+ * 続く長さは練習カードを使った回数（1回か2回）。休養・練習指示・練習試合申し込みのカードは数えない。
+ * 重なった時：アップ同士・ダウン同士は強い方を残して回数は長い方。アップとダウンは打ち消し合う（どちらも消える）
+ */
+export const EFFICIENCY = {
+  up: { small: 1.2, normal: 1.5, big: 2.0 },
+  down: { small: 0.9, normal: 0.75, big: 0.5 },
+} as const;
+
+/** パネルのイベントの量（docs/events/panel-events.md。バランス調整で動かす） */
+export const EVENT_AMOUNTS = {
+  /** 調子が上がる・下がる段階 */
+  condition: 1,
+  /** 信頼が少し上がる・下がる */
+  trustUp: 3,
+  trustDown: 3,
+  /** 体力が減る */
+  energyDown: 20,
+  /** 経験が入る（練習指示の能力に。おまかせなら6能力に等分）：能力の値の分 */
+  exp: 1.5,
+  /** 能力が少し下がる（ランダムな1つ） */
+  abilityDown: 2,
+  /** 特訓：成功のしやすさ（基本 ＋ 信頼1あたり）、信頼が上がる量 */
+  trainingBase: 0.3,
+  trainingPerTrust: 0.004,
+  trainingTrust: 5,
+  /** 特訓で選べる選手の数 */
+  trainingCandidates: 3,
+};

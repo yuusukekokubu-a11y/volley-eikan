@@ -53,10 +53,11 @@ export function practiceGain(p: Player, practice: PracticeDef, level: number, mu
 }
 
 /** 練習する。days 日分の経験と、練習するポジションの適性の経験を足す */
-export function applyPractice(players: Player[], practice: PracticeDef, days: number, level: number, mul = 1) {
+export function applyPractice(players: Player[], practice: PracticeDef, days: number, level: number, mul = 1, effOf?: (p: Player) => number) {
   for (const p of players) {
+    const eff = effOf ? effOf(p) : 1;
     for (let d = 0; d < days; d++) {
-      const gain = practiceGain(p, practice, level, mul);
+      const gain = practiceGain(p, practice, level, mul * eff);
       for (const [k, v] of Object.entries(gain)) addAbilityExp(p, k as TrainKey, v!);
     }
     addAptitudeExp(p, p.practice.position, PRACTICE_GAIN.aptitude * days * mul);
@@ -75,3 +76,16 @@ export function dailyCondition(p: Player, rng: Rng) {
   const dir = p.condition === 0 || rng.chance(back) ? toward : -toward;
   p.condition = Math.max(-2, Math.min(2, p.condition + dir));
 }
+
+/**
+ * 練習効率を足す（イベントの効き目）。アップ同士・ダウン同士は強い方を残して回数は長い方。アップとダウンは打ち消し合う（どちらも消える）
+ */
+export function addEfficiency(p: Player, mul: number, uses: number) {
+  const cur = p.efficiency;
+  if (!cur) { p.efficiency = { mul, left: uses }; return; }
+  const up = (m: number) => m > 1;
+  if (up(cur.mul) !== up(mul)) { p.efficiency = null; return; }
+  const stronger = up(mul) ? Math.max(cur.mul, mul) : Math.min(cur.mul, mul);
+  p.efficiency = { mul: stronger, left: Math.max(cur.left, uses) };
+}
+

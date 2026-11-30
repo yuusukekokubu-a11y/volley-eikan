@@ -83,3 +83,4 @@
 .apt { width: 1em; height: 1em; flex: 0 0 1em; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 .pd-traits { display: flex; flex-wrap: wrap; gap: 6px; }
 .pd-traits .tr { font-size: 14px; padding: 3px 8px; }
+.eff { font-weight: 700; } .eff.up { color: #c0392b; } .eff.down { color: #2f6fb8; }
