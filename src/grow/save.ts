@@ -7,7 +7,7 @@ import type { EventDef } from './events';
 import type { PracticeHook } from './season';
 
 /** セーブの形の版。形を変えたら上げ、MIGRATIONS に直し方を足す */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_KEY = 'volley-eikan-save';
 
 export interface SaveFile {
@@ -22,8 +22,13 @@ export const MIGRATIONS: Record<number, (d: SaveFile) => SaveFile> = {
   // 版1 → 2：自分の学校の名前と県、マネージャーを足す（版1のセーブは「自校」・東京都、マネージャーはその年度の1年生）
   1: d => ({
     ...d, version: 2,
-    career: { ...d.career, school: { name: '自校', prefectureId: 'tokyo' }, staff: { manager: { name: '佐藤', enrollYear: d.career.season.year } } },
+    career: { ...d.career, school: { name: '自校', prefectureId: 'tokyo' }, staff: { manager: { name: '佐藤', enrollYear: d.career.season.year } } } as unknown as CareerData,
   }),
+  // 版2 → 3：マネージャーを各学年にいる形（何人か）にする。版2の1人はそのまま残す
+  2: d => {
+    const old = (d.career as unknown as { staff: { manager: { name: string; enrollYear: number } | null } }).staff;
+    return { ...d, version: 3, career: { ...d.career, staff: { managers: old?.manager ? [old.manager] : [] } } };
+  },
 };
 
 /** 文字列にする */

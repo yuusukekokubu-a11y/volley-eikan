@@ -68,8 +68,12 @@ export class Career {
     this.gender = o.gender ?? 'male';
     this.school = { name: '自校', prefectureId: 'tokyo', ...o.school };
     this.schools = makePrefecture(o.seed, this.school.prefectureId);
-    // 最初のマネージャーは1年生
-    this.staff = { manager: newManager(new Rng(o.seed * 61 + 7), 1, o.squad.players.map(p => p.name)) };
+    // 最初のマネージャーは、最初の部員（2・3年生）と同じく2・3年に1人ずつ。1年生は最初の入学式で入る（それで各学年に1人ずつ）
+    const mrng = new Rng(o.seed * 61 + 7);
+    this.staff = { managers: [] };
+    for (const enrollYear of [-1, 0]) {
+      this.staff.managers.push(newManager(mrng, enrollYear, [...o.squad.players.map(p => p.name), ...this.staff.managers.map(m => m.name)]));
+    }
     this.season = new Season({ seed: this.seedOf(1), squad: o.squad, year: 1, gender: this.gender, events: o.events, onPractice: o.onPractice, schools: this.schools, reputation: this.reputation, managerSkills: this.managerSkills, school: this.school, staff: this.staff });
   }
 

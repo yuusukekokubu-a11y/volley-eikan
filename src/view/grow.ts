@@ -11,7 +11,7 @@ import { POLICY, PRACTICE, type TeamPolicy } from '../grow/cards';
 import { Career } from '../grow/career';
 import { clearSave, exportSave, importSave, loadFrom, saveTo, type Store } from '../grow/save';
 import { enroll } from '../grow/roster';
-import type { LandingPreview, MatchOpponent, StepResult } from '../grow/season';
+import { leadManager, type LandingPreview, type MatchOpponent, type StepResult } from '../grow/season';
 import type { MatchOutcome } from '../grow/matchplay';
 import { isLibero } from '../grow/school';
 import { SQUAD_LIMIT } from '../grow/constants';
@@ -226,7 +226,7 @@ function after(r: StepResult) {
 function showMessages(list: Message[], then: () => void) {
   if (!list.length) { then(); return; }
   const [m, ...rest] = list;
-  $('modalBox').innerHTML = `${m.speaker === 'manager' ? `<div class="who">マネージャー${season.staff.manager ? `（${season.staff.manager.name}）` : ''}</div>` : ''}<div class="text">${m.text}</div>
+  $('modalBox').innerHTML = `${m.speaker === 'manager' ? `<div class="who">${leadManager(season.staff)?.name ?? 'マネージャー'}</div>` : ''}<div class="text">${m.text}</div>
     <div class="choices"><button id="ok">OK</button></div>`;
   $('modal').classList.remove('hidden');
   ($('ok') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); showMessages(rest, then); };
@@ -469,7 +469,7 @@ function openMenu() {
       <button id="mShop">買い物</button><button id="mPolicy">チーム方針（${POLICY[season.policy].name}）</button><button id="mCups">大会</button>
       <button id="mGrads">卒業生</button><button id="mRename">学校の名前</button><button id="mSave">セーブ</button><button id="mNew" class="off">最初から</button>
     </div>
-    <div class="text" style="font-size:13px">${career.school.name}（${prefectureById(career.school.prefectureId).name}）・マネージャー：${season.staff.manager ? `${season.staff.manager.name}（${season.year - season.staff.manager.enrollYear + 1}年）` : 'いない（次の入学式で入る）'}</div>
+    <div class="text" style="font-size:13px">${career.school.name}（${prefectureById(career.school.prefectureId).name}）　マネージャー：${[...season.staff.managers].sort((a, b) => a.enrollYear - b.enrollYear).map(m => `${m.name}（${season.year - m.enrollYear + 1}年）`).join('・') || 'なし'}</div>
     <div class="text" style="font-size:13px">監督特能：${season.managerSkills.map(x => `${MANAGER_SKILLS[x.id].name}（${x.until}年目まで）`).join('・') || 'なし'}</div>
     <div class="choices"><button id="close" class="off">閉じる</button></div>`;
   $('modal').classList.remove('hidden');

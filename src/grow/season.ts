@@ -76,14 +76,19 @@ export interface SchoolInfo {
   prefectureId: string;
 }
 
-/** マネージャー：選手と同じく生徒。3年で卒業して入れ替わる（卒業式で抜け、入学式で新しい人が入る）。名前は名字だけ */
+/** マネージャー：選手と同じく生徒。毎年1人ずつ入学式で入り、3年の卒業式で抜ける（ふだんは各学年に1人ずつ、最大3人）。名前は名字だけ */
 export interface Manager {
   name: string;
   enrollYear: number;
 }
 
 export interface Staff {
-  manager: Manager | null;
+  managers: Manager[];
+}
+
+/** 台詞を話すマネージャー：一番上の学年 */
+export function leadManager(staff: Staff): Manager | null {
+  return [...staff.managers].sort((a, b) => a.enrollYear - b.enrollYear)[0] ?? null;
 }
 
 /** 監督特能を覚えられるが、3つ持っているので入れ替えか見送りを選ぶ（answerSkill で続ける） */
@@ -308,7 +313,7 @@ export class Season {
     this.managerSkills = o.managerSkills ?? [];
     this.obs = o.obs ?? [];
     this.school = o.school ?? { name: '自校', prefectureId: 'tokyo' };
-    this.staff = o.staff ?? { manager: null };
+    this.staff = o.staff ?? { managers: [] };
     this.money = o.money ?? REPUTATION.budget[rankOf(this.reputation.points)];
     this.equipment = [...(o.equipment ?? [])];
     this.events = o.events ?? EVENTS;
@@ -972,11 +977,10 @@ export class Season {
     if (id === 'entrance') {
       this.newcomers = enroll(this.squad, this.year, this.gender, this.rng, REPUTATION.newcomers[rankOf(this.reputation.points)]);
       notes.push(`新入生が${this.newcomers.length}人入部しました`);
-      // マネージャーがいなければ（前の人が卒業した）、新しい人が入る
-      if (!this.staff.manager) {
-        this.staff.manager = newManager(this.rng, this.year, this.squad.players.map(p => p.name));
-        notes.push(`新しいマネージャー（${this.staff.manager.name}）が入部しました`);
-      }
+      // マネージャーも毎年1人入る
+      const m = newManager(this.rng, this.year, [...this.squad.players.map(p => p.name), ...this.staff.managers.map(x => x.name)]);
+      this.staff.managers.push(m);
+      notes.push(`新しいマネージャー（${m.name}）が入部しました`);
     } else if (id === 'physical') {
       this.measured = measure(this.squad, this.year);
       notes.push(`身体測定：${this.measured.length ? this.measured.map(m => `${this.squad.players.find(p => p.id === m.id)!.number}番 +${m.cm}cm`).join('、') : '身長が伸びた選手はいません'}`);
@@ -991,12 +995,10 @@ export class Season {
     } else if (id === 'graduation') {
       this.graduates = graduate(this.squad, this.year);
       notes.push(`3年生${this.graduates.length}人が卒業しました`);
-      // マネージャーも3年生なら卒業する（あいさつの文章は後で）
-      const m = this.staff.manager;
-      if (m && this.year - m.enrollYear + 1 >= 3) {
-        notes.push(`マネージャー（${m.name}）が卒業しました`);
-        this.staff.manager = null;
-      }
+      // 3年生のマネージャーも卒業する（あいさつの文章は後で）
+      const leaving = this.staff.managers.filter(m => this.year - m.enrollYear + 1 >= 3);
+      for (const m of leaving) notes.push(`マネージャー（${m.name}）が卒業しました`);
+      this.staff.managers = this.staff.managers.filter(m => !leaving.includes(m));
     }
     return true;
   }

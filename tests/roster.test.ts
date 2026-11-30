@@ -179,7 +179,14 @@ describe('練習指示・引退・合宿・練習試合', () => {
     expect(closed).toBe(true);
     expect(paused).toBe(true);
     // 練習指示カード：使うと進まずに開く
-    s.useCard(s.firstUsable());
+    finishStep(s, s.useCard(s.firstUsable()));
+    while (s.pending || s.pendingMatch || s.skillOffer || s.matchChoices || s.matchInvite) {
+      while (s.pending) s.choose(0);
+      while (s.pendingMatch) s.playMatch();
+      if (s.skillOffer) s.answerSkill(null);
+      if (s.matchChoices) s.chooseMatch(0);
+      if (s.matchInvite) s.answerInvite(false);
+    }
     s.hand[0] = { days: 0, practiceId: '', special: 'instruction' };
     const day = s.day;
     const r = s.useCard(s.firstUsable());
@@ -309,9 +316,11 @@ describe('練習指示・引退・合宿・練習試合', () => {
   });
 
   it('合宿の始まり・特能・終わりの文章が出る', () => {
-    const c = new Career({ seed: 2, squad: startSquad(2), events: [] });
-    const s = c.season;
     const said: string[] = [];
+    // 特能を覚えるかは確率なので、何チームか回して見る
+    for (let seed = 2; seed <= 6 && !said.some(t => /を身につけた！$/.test(t)); seed++) {
+    const c = new Career({ seed, squad: startSquad(seed), events: [] });
+    const s = c.season;
     let guard = 0;
     while (s.date.month !== 8 && guard++ < 300) {
       const r = finishStep(s, s.useCard(s.firstUsable()));
@@ -321,6 +330,7 @@ describe('練習指示・引退・合宿・練習試合', () => {
       while (s.pendingMatch) { s.playMatch(); if (s.skillOffer) s.answerSkill(null); }
       if (s.matchChoices) s.chooseMatch(0);
       if (s.matchInvite) s.answerInvite(false);
+    }
     }
     expect(said).toContain('今日から夏合宿です！5日間、みっちり練習しましょう！');
     expect(said).toContain('合宿おつかれさまでした！みんな、ひと回りたくましくなりましたね');

@@ -4,7 +4,7 @@ import { PREFECTURES, prefectureById } from '../src/grow/prefectures';
 import { enroll } from '../src/grow/roster';
 import { deserialize, serialize } from '../src/grow/save';
 import { makeNationals, makePrefecture } from '../src/grow/school';
-import { finishStep, useQuickBouts, type Season } from '../src/grow/season';
+import { finishStep, leadManager, useQuickBouts, type Season } from '../src/grow/season';
 import { Rng } from '../src/sim/rng';
 import type { Squad } from '../src/sim/types';
 useQuickBouts();
@@ -67,24 +67,23 @@ describe('県と学校の名前', () => {
 });
 
 describe('マネージャー', () => {
-  it('最初は1年生。3年の卒業式で抜け、次の入学式で新しい人が入る（名字だけ）', () => {
+  it('最初は2・3年に1人ずつ（入学式で1年生が入って各学年に1人）。毎年入学式で1人入り、3年の卒業式で抜ける（最大3人）。台詞は一番上の学年', () => {
     const c = new Career({ seed: 7, squad: squad(7), events: [] });
-    const first = c.staff.manager!;
-    expect(first.enrollYear).toBe(1);
-    playYear(c.season); c.nextYear();
-    playYear(c.season); c.nextYear();
-    expect(c.staff.manager).toBe(first);
+    // 最初は2・3年に1人ずつ。1年生は最初の入学式で入る
+    expect(c.staff.managers.map(m => m.enrollYear).sort()).toEqual([-1, 0]);
+    expect(leadManager(c.staff)!.enrollYear).toBe(-1);
     playYear(c.season);
-    expect(c.staff.manager).toBeNull();
+    // 卒業式で3年が抜け、入学式で1人入っている
+    expect(c.staff.managers.map(m => m.enrollYear).sort()).toEqual([0, 1]);
     c.nextYear();
     playYear(c.season);
-    expect(c.staff.manager).not.toBeNull();
-    expect(c.staff.manager!.enrollYear).toBe(4);
-    expect(c.staff.manager!.name).toMatch(/^[^\x00-\x7F]+$/);
+    expect(c.staff.managers.map(m => m.enrollYear).sort()).toEqual([1, 2]);
+    expect(c.staff.managers.length).toBeLessThanOrEqual(3);
+    expect(leadManager(c.staff)!.enrollYear).toBe(1);
   });
 });
 
-describe('セーブの版2', () => {
+describe('セーブ（学校・マネージャー）', () => {
   it('学校の名前・県・マネージャーを保存する。版1のセーブは「自校」・東京都で読める', () => {
     const c = new Career({ seed: 9, squad: squad(9), events: [], school: { name: '青空高校', prefectureId: 'okinawa' } });
     const back = deserialize(serialize(c), { events: [] });
@@ -95,6 +94,6 @@ describe('セーブの版2', () => {
     delete f.career.school; delete f.career.staff; f.version = 1;
     const old = deserialize(JSON.stringify(f), { events: [] });
     expect(old.school).toEqual({ name: '自校', prefectureId: 'tokyo' });
-    expect(old.staff.manager).toBeTruthy();
+    expect(old.staff.managers).toHaveLength(1);
   });
 });
