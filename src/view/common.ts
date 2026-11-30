@@ -33,3 +33,15 @@ export const TACTIC_OPTS: { key: keyof Tactics; label: string; items: [string, s
   { key: 'receive', label: 'レシーブ', items: [['front', '前寄り'], ['back', '後ろ寄り']] },
 ];
 export const TACTIC_NAME: Record<string, string> = Object.fromEntries(TACTIC_OPTS.flatMap(o => o.items));
+
+/** 育成のメインの動きの長さ（ミリ秒）。待たされると感じない長さにする。画面を押せば最後まで飛ばせる */
+export const MOTION = {
+  /** 今いる日のマグネットが1日分滑る */
+  dayMs: 120,
+  /** 使ったカードが外れる・新しいカードが貼られる */
+  cardMs: 260,
+  /** 予定表が詰まり、先の予定が書き足される */
+  writeMs: 300,
+  /** お金・体力などの数字が変わる */
+  numberMs: 450,
+};

@@ -4,7 +4,7 @@
 
 import { FIXED_EVENTS, MONEY } from '../grow/constants';
 import { EQUIPMENT } from '../grow/practice';
-import { abilityRank } from './common';
+import { abilityRank, MOTION } from './common';
 import { bindRows, playerRowHtml, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { REPUTATION } from '../grow/constants';
 import { POLICY, PRACTICE, type TeamPolicy } from '../grow/cards';
@@ -22,6 +22,7 @@ import { fill, TEXTS, type Message } from '../grow/texts';
 import { Rng } from '../sim/rng';
 import { gradeOf } from '../sim/player';
 import type { BoardDay, Panel } from '../grow/board';
+import type { Card } from '../grow/cards';
 import type { Player, Role, Squad, TrainKey } from '../sim/types';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -122,6 +123,120 @@ function efficiencyNotes(): string[] {
   return [...groups].map(([key, names]) => `${names.length === act.length ? '全員' : names.join('・')}：${key}`);
 }
 
+// ---------------- 動き（進む・カードの貼り替え・数字） ----------------
+
+/** 新しく貼られたカード（次の描画で貼られる動きをつける） */
+const newCards = new Set<Card>();
+/** 動きを飛ばす（画面を押した） */
+let skipping = false;
+const wait = (ms: number) => new Promise<void>(res => {
+  if (skipping) { res(); return; }
+  const t = setTimeout(res, ms);
+  skipWaiters.push(() => { clearTimeout(t); res(); });
+});
+let skipWaiters: (() => void)[] = [];
+$('skipLayer').onclick = () => {
+  skipping = true;
+  const w = skipWaiters;
+  skipWaiters = [];
+  for (const f of w) f();
+};
+
+/** 数字が少しだけ動いて変わる（前に出していた数から今の数へ） */
+function tweenNumber(el: HTMLElement, to: number, fmt: (v: number) => string) {
+  const from = el.dataset.v !== undefined ? Number(el.dataset.v) : to;
+  el.dataset.v = String(to);
+  const token = String(Math.random());
+  el.dataset.tw = token;
+  if (from === to) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const step = (now: number) => {
+    if (el.dataset.tw !== token) return;
+    const k = Math.min(1, (now - t0) / MOTION.numberMs);
+    const e = 1 - (1 - k) ** 3;
+    el.textContent = fmt(k >= 1 ? to : from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/**
+ * 行動して、結果が目で追えるように見せてから続ける。
+ * 使ったカードが外れる → 今いる日のマグネットが1日ずつ滑って止まるマスへ（通り過ぎた日は消える）
+ * → 予定表が詰まって先の予定が書き足され、新しいカードが貼られる → イベントの紙
+ */
+async function act(fn: () => StepResult, usedCard?: number) {
+  const fromDay = season.day;
+  const fromLane = season.lane;
+  const fromYear = season.year;
+  const oldHand = new Set(season.hand);
+  const r = fn();
+  for (const c of season.hand) if (!oldHand.has(c)) newCards.add(c);
+  skipping = false;
+  $('skipLayer').classList.remove('hidden');
+  // 使ったカードが外れる
+  if (usedCard !== undefined) {
+    const el = $('hand').children[usedCard] as HTMLElement | undefined;
+    if (el) { el.classList.remove('sel'); el.classList.add('leave'); }
+  }
+  const n = season.year === fromYear ? season.day - fromDay : 0;
+  let start = fromDay;
+  if (n > 0) {
+    for (let k = 1; k <= n && !skipping; k++) {
+      // マグネットが先へ行きすぎたら、予定表を先へ送る
+      start = fromDay + Math.max(0, k - 8);
+      drawMoving(start, fromDay + k, k === n ? season.lane : fromLane);
+      await wait(MOTION.dayMs);
+    }
+  } else if (usedCard !== undefined) await wait(MOTION.cardMs);
+  $('skipLayer').classList.add('hidden');
+  // 予定表が詰まって、先の予定が書き足される
+  const shift = skipping ? 0 : season.day - start;
+  if (shift > 0 || newCards.size) {
+    render();
+    if (shift > 0) slideRoad(shift);
+    // 書き足しと貼り替えが終わってから、イベントの紙を出す
+    $('skipLayer').classList.remove('hidden');
+    await wait(MOTION.writeMs + 120);
+    $('skipLayer').classList.add('hidden');
+  }
+  skipping = false;
+  after(r);
+}
+
+/** 進んでいる途中の予定表：start の日から12日分。今いる日より前は消えかけ */
+function drawMoving(start: number, here: number, lane: number) {
+  const cols: string[] = [];
+  for (let d = start; d < start + 12 && d < season.board.length; d++) {
+    const day = season.board[d];
+    if (d === here) {
+      const keep = season.lane;
+      season.lane = lane;
+      cols.push(dayCol(day, true, null));
+      season.lane = keep;
+    } else cols.push(dayCol(day, false, null).replace('class="day ', `class="day ${d < here ? 'gone ' : ''}`));
+  }
+  $('road').innerHTML = cols.join('');
+}
+
+/** 詰まる動き：通り過ぎた日の分だけ右からずらして戻し、右端の新しい日を書き足す */
+function slideRoad(shift: number) {
+  const road = $('road');
+  const cols = Array.from(road.children) as HTMLElement[];
+  if (!cols.length) return;
+  const w = cols[0].getBoundingClientRect().width;
+  for (const c of cols) {
+    c.style.transition = 'none';
+    c.style.transform = `translateX(${shift * w}px)`;
+  }
+  cols.slice(-shift).forEach((c, i) => { c.classList.add('write'); c.style.animationDelay = `${MOTION.writeMs * 0.5 + i * 40}ms`; });
+  void road.offsetWidth;
+  for (const c of cols) {
+    c.style.transition = `transform ${MOTION.writeMs}ms ease-out`;
+    c.style.transform = '';
+  }
+}
+
 /** 部員の一覧（全画面）が開いているか */
 let squadOpen = false;
 
@@ -130,7 +245,7 @@ function render() {
   const { month, day } = season.date;
   $('date').textContent = `${month}/${day}(${WD[season.weekday()]})`;
   $('yearNo').textContent = `${season.year}年目`;
-  $('money').textContent = season.money >= 10000 ? `${(season.money / 10000).toFixed(1)}万` : `${season.money.toLocaleString()}円`;
+  tweenNumber($('money'), season.money, v => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : `${Math.round(v).toLocaleString()}円`));
   $('rep').textContent = rankName(season.reputation.points);
   // 消し残しの「目標」は評判に合わせる（弱小〜中堅：県ベスト8、強豪：全国出場、名門・超名門：全国制覇）
   const rk = rankOf(season.reputation.points);
@@ -139,7 +254,7 @@ function render() {
   $('gym').textContent = `Lv${season.gym}`;
   const act = season.squad.players.filter(p => !p.retired);
   const energy = Math.round(act.reduce((a, p) => a + p.energy, 0) / Math.max(1, act.length));
-  $('energy').textContent = String(energy);
+  tweenNumber($('energy'), energy, v => String(Math.round(v)));
   $('energy').style.color = energy >= 50 ? 'var(--wb-green)' : energy >= 25 ? 'var(--wb-orange)' : 'var(--wb-red)';
   // 待っているもの（イベント・分かれ道・試合など）がある間は、カードを使えない
   const busy = season.needBranch || !!season.pending || season.over || !!season.matchChoices || !!season.matchInvite || season.paused || !!season.pendingMatch || !!season.skillOffer;
@@ -168,7 +283,7 @@ function render() {
   season.hand.forEach((c, i) => {
     const pr = PRACTICE[c.practiceId];
     const b = document.createElement('button');
-    b.className = `card${c.special === 'rest' ? ' rest' : ''}${i === selectedCard ? ' sel' : ''}`;
+    b.className = `card${c.special === 'rest' ? ' rest' : ''}${i === selectedCard ? ' sel' : ''}${newCards.has(c) ? ' enter' : ''}`;
     b.style.transform = `rotate(${TILT[i % TILT.length]}deg)`;
     const [n, nm, ab] = c.special === 'instruction' ? ['指示', '練習指示', '']
       : c.special === 'matchOffer' ? ['試合', '練習試合申し込み', '']
@@ -184,6 +299,7 @@ function render() {
     };
     $('hand').appendChild(b);
   });
+  newCards.clear();
   $('go').classList.toggle('hidden', busy || selectedCard === null);
   $('resume').classList.toggle('hidden', !season.paused);
   $('nextYear').classList.toggle('hidden', !season.over);
@@ -250,8 +366,8 @@ function openBranch() {
     ${lane(0)}${lane(1)}
     <div class="choices"><button id="lane0">上の道</button><button id="lane1">下の道</button></div>`;
   $('modal').classList.remove('hidden');
-  ($('lane0') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); after(season.chooseBranch(0)); };
-  ($('lane1') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); after(season.chooseBranch(1)); };
+  ($('lane0') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); void act(() => season.chooseBranch(0)); };
+  ($('lane1') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); void act(() => season.chooseBranch(1)); };
 }
 
 const LEVEL_NAME: Record<MatchOpponent['level'], string> = { above: '格上', equal: '同格', below: '格下' };
@@ -500,10 +616,10 @@ function useSelected() {
   if (selectedCard === null) return;
   const i = selectedCard;
   selectedCard = null;
-  after(season.useCard(i));
+  void act(() => season.useCard(i), i);
 }
 ($('go') as HTMLButtonElement).onclick = useSelected;
-($('resume') as HTMLButtonElement).onclick = () => after(season.resume());
+($('resume') as HTMLButtonElement).onclick = () => void act(() => season.resume());
 /** 最初から：今のセーブを消してよいかを確かめる */
 function startOver() {
   $('modalBox').innerHTML = `<div class="text">最初から始めます。今のセーブは消えます。よいですか？</div>
