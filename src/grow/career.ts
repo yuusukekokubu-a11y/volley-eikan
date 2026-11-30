@@ -9,7 +9,7 @@ import { MANAGER_SKILLS } from '../sim/manager';
 import { fill, TEXTS, type Message } from './texts';
 import type { TeamPolicy } from './cards';
 import type { Graduate } from './roster';
-import { Season, type PracticeHook, type SeasonData } from './season';
+import { newManager, Season, type PracticeHook, type SchoolInfo, type SeasonData, type Staff } from './season';
 import type { EventDef } from './events';
 import type { Gender, Squad } from '../sim/types';
 
@@ -19,6 +19,8 @@ export interface CareerOptions {
   gender?: Gender;
   events?: EventDef[];
   onPractice?: PracticeHook;
+  /** 自分の学校の名前と県（最初にプレイヤーが付ける。省くと「自校」・東京都） */
+  school?: SchoolInfo;
 }
 
 /** 育成全体のセーブする形 */
@@ -33,6 +35,8 @@ export interface CareerData {
   expired: string[];
   expiredMessages: Message[];
   season: SeasonData;
+  school: SchoolInfo;
+  staff: Staff;
 }
 
 export class Career {
@@ -52,14 +56,21 @@ export class Career {
   /** 前の年度の終わりに失効した監督特能と、その文章（仮の画面で知らせる） */
   expired: string[] = [];
   expiredMessages: Message[] = [];
+  /** 自分の学校の名前と県（名前は後で変えられる） */
+  readonly school: SchoolInfo;
+  /** マネージャー（3年で入れ替わる） */
+  readonly staff: Staff;
   private o: CareerOptions;
 
   constructor(o: CareerOptions) {
     this.o = o;
     this.seed = o.seed;
     this.gender = o.gender ?? 'male';
-    this.schools = makePrefecture(o.seed);
-    this.season = new Season({ seed: this.seedOf(1), squad: o.squad, year: 1, gender: this.gender, events: o.events, onPractice: o.onPractice, schools: this.schools, reputation: this.reputation, managerSkills: this.managerSkills });
+    this.school = { name: '自校', prefectureId: 'tokyo', ...o.school };
+    this.schools = makePrefecture(o.seed, this.school.prefectureId);
+    // 最初のマネージャーは1年生
+    this.staff = { manager: newManager(new Rng(o.seed * 61 + 7), 1, o.squad.players.map(p => p.name)) };
+    this.season = new Season({ seed: this.seedOf(1), squad: o.squad, year: 1, gender: this.gender, events: o.events, onPractice: o.onPractice, schools: this.schools, reputation: this.reputation, managerSkills: this.managerSkills, school: this.school, staff: this.staff });
   }
 
   get year(): number {
@@ -91,7 +102,7 @@ export class Career {
       seed: this.seedOf(year), squad: s.squad, year, gender: this.gender,
       policy: s.policy as TeamPolicy, money: s.money + REPUTATION.budget[rankOf(this.reputation.points)], equipment: s.equipment, flags: s.flags,
       events: this.o.events, onPractice: this.o.onPractice, schools: this.schools,
-      reputation: this.reputation, managerSkills: this.managerSkills, obs: this.graduates,
+      reputation: this.reputation, managerSkills: this.managerSkills, obs: this.graduates, school: this.school, staff: this.staff,
     });
     return this.season;
   }
@@ -121,7 +132,7 @@ export class Career {
     return {
       seed: this.seed, gender: this.gender, graduates: this.graduates, schools: this.schools, history: this.history,
       reputation: this.reputation, managerSkills: this.managerSkills, expired: this.expired, expiredMessages: this.expiredMessages,
-      season: this.season.toData(),
+      season: this.season.toData(), school: this.school, staff: this.staff,
     };
   }
 
@@ -132,8 +143,16 @@ export class Career {
       o: { seed: d.seed, squad: d.season.squad, gender: d.gender, ...o },
       seed: d.seed, gender: d.gender, graduates: d.graduates, schools: d.schools, history: d.history,
       reputation: d.reputation, managerSkills: d.managerSkills, expired: d.expired, expiredMessages: d.expiredMessages,
+      school: d.school, staff: d.staff,
     });
-    c.season = Season.fromData(d.season, { schools: c.schools, reputation: c.reputation, managerSkills: c.managerSkills, obs: c.graduates, ...o });
+    c.season = Season.fromData(d.season, { schools: c.schools, reputation: c.reputation, managerSkills: c.managerSkills, obs: c.graduates, school: c.school, staff: c.staff, ...o });
     return c;
+  }
+
+  /** 学校の名前を変える（後で変えられる） */
+  rename(name: string) {
+    const n = name.trim();
+    if (!n) throw new Error('学校の名前を入れてください');
+    this.school.name = n;
   }
 }

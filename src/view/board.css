@@ -120,14 +120,35 @@ button:disabled { cursor: default; }
 .card.rest { background-color: #f3fbf5; }
 .card:disabled { opacity: 0.45; }
 
-/* ---------- 部員（ステータス一覧） ---------- */
-.sheet { position: absolute; inset: 0; z-index: 10; background: var(--wb-frame); padding: 8px; display: flex; flex-direction: column; }
-.sheetHead { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--wb-board); border-radius: 3px 3px 0 0; }
-.sheetBody { flex: 1; overflow: auto; background: var(--wb-board); border-radius: 0 0 3px 3px; padding: 0 6px 6px; }
-.sheetBody .prow { font-family: var(--maru); }
+/* ---------- 部員名簿（ステータス一覧）：ホワイトボードに書いた名簿 ---------- */
+.sheet { position: absolute; inset: 0; z-index: 10; background: var(--wb-frame); padding: 8px; }
+.sheet .board { gap: 4px; padding: 6px 12px 8px; }
+.sheetHead { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.sheetHead .sum { font-family: var(--maru); font-weight: 700; font-size: 14px; }
+.sheetBody { position: relative; flex: 1; overflow: auto; }
+.sheet .prow { background: transparent; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.22); }
+.sheet .prow.head { position: sticky; top: 0; z-index: 2; background: var(--wb-board); border-bottom: 2px solid var(--wb-ink); font-family: var(--hand); font-size: 12px; opacity: 1; color: var(--wb-sub); }
+.sheet .prow:not(.head):active { background: var(--wb-hl); }
+/* 学年の見出し（手書き。左に学年の色のマグネット） */
+.grp { display: flex; align-items: baseline; gap: 8px; padding: 8px 4px 2px; font-size: 17px; color: var(--wb-blue); }
+.grp::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--wb-blue); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); align-self: center; }
+.grp.g3::before { background: var(--wb-red); } .grp.g1::before { background: var(--wb-green); } .grp.gx::before { background: #9aa1ad; }
+.grp.g3 { color: var(--wb-red); } .grp.g1 { color: var(--wb-green); } .grp.gx { color: var(--wb-sub); }
+.grp small { font-size: 13px; color: var(--wb-sub); }
+.sheet .pbtn { background: #fff; border: 2px solid var(--wb-ink); color: var(--wb-ink); font-family: var(--maru); }
+
+/* 選手の詳細：マグネットで留めた紙（真ん中に大きく） */
+.pd-layer { background: var(--shade); }
+.pd-panel { background: #fff; border: none; border-radius: 2px; box-shadow: 2px 8px 18px rgba(0, 0, 0, 0.3); transform: rotate(-0.4deg); padding-top: 22px; }
+.pd-panel::before { content: ''; position: absolute; top: 6px; left: 50%; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--wb-blue); box-shadow: 0 2px 2px rgba(0, 0, 0, 0.3); }
+.pd-head .pd-no { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--wb-ink); color: #fff; font-family: var(--maru); font-size: 20px; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25); }
+.pd-head .pd-name { font-size: 26px; }
+.pd .pd-sec { border-top: 1.5px dashed rgba(28, 34, 48, 0.18); padding-top: 6px; }
+.pd .pd-sec:first-of-type { border-top: none; }
+.pd-close { border-radius: 22px; background: var(--wb-ink); font-family: var(--maru); }
 
 /* ---------- 重ねて出す画面：マグネットで留めた紙 ---------- */
-#modal { position: absolute; inset: 0; z-index: 30; background: var(--shade); display: flex; align-items: center; justify-content: center; }
+#modal { position: absolute; inset: 0; z-index: 45; background: var(--shade); display: flex; align-items: center; justify-content: center; }
 #modalBox {
   position: relative; max-width: 86%; max-height: 92%; overflow-y: auto; background: #fff; border-radius: 2px; padding: 18px 18px 14px;
   box-shadow: 2px 6px 14px rgba(0, 0, 0, 0.3); display: flex; flex-direction: column; gap: 10px; font-family: var(--maru); color: var(--wb-ink);
@@ -174,3 +195,8 @@ button:disabled { cursor: default; }
 .pd .lbl, .pd-name { font-family: var(--hand); }
 .sheet .prow .c-practice { width: 130px; }
 .sheet .prow .c-name { width: 70px; }
+
+/* 入力（学校の名前・県） */
+.field { min-height: 44px; padding: 0 12px; border: 2px solid var(--wb-ink); border-radius: 6px; background: #fff; font-family: var(--maru); font-size: 16px; color: var(--wb-ink); }
+.pd-abil > div { justify-content: flex-start; gap: 10px; }
+.pd-abil .lbl { width: 76px; }

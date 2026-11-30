@@ -50,6 +50,10 @@ export interface SeasonOptions {
   managerSkills?: OwnedSkill[];
   /** 卒業生の名簿（OBパネルで来るOB。いればOBパネルを置く） */
   obs?: Graduate[];
+  /** 自分の学校の名前と県（育成全体で持つ） */
+  school?: SchoolInfo;
+  /** マネージャー（育成全体で持つ） */
+  staff?: Staff;
 }
 
 /** 試合を待っている（大会の1試合・練習試合）。playMatch（結果だけ）か、試合画面で行って finishMatch で続ける */
@@ -64,6 +68,22 @@ export interface PendingMatch {
   limit: boolean;
   /** 練習試合の相手の格（同格以上に勝つと評判が上がる） */
   level?: MatchOpponent['level'];
+}
+
+/** 自分の学校の名前と県（名前は後で変えられる） */
+export interface SchoolInfo {
+  name: string;
+  prefectureId: string;
+}
+
+/** マネージャー：選手と同じく生徒。3年で卒業して入れ替わる（卒業式で抜け、入学式で新しい人が入る）。名前は名字だけ */
+export interface Manager {
+  name: string;
+  enrollYear: number;
+}
+
+export interface Staff {
+  manager: Manager | null;
 }
 
 /** 監督特能を覚えられるが、3つ持っているので入れ替えか見送りを選ぶ（answerSkill で続ける） */
@@ -202,6 +222,8 @@ export interface SeasonLinks {
   reputation: Reputation;
   managerSkills: OwnedSkill[];
   obs: Graduate[];
+  school: SchoolInfo;
+  staff: Staff;
   events?: EventDef[];
   onPractice?: PracticeHook;
 }
@@ -264,6 +286,9 @@ export class Season {
   skillOffer: SkillOffer | null = null;
   /** 卒業生の名簿（育成全体と共有） */
   private readonly obs: Graduate[];
+  /** 自分の学校の名前と県・マネージャー（育成全体と共有） */
+  readonly school: SchoolInfo;
+  readonly staff: Staff;
   /** 予定している練習試合（1つまで） */
   scheduledMatch: ScheduledMatch | null = null;
   /** 申し込みカードを使って、相手を選ぶのを待っている3校 */
@@ -282,13 +307,15 @@ export class Season {
     this.reputation = o.reputation ?? { points: 0 };
     this.managerSkills = o.managerSkills ?? [];
     this.obs = o.obs ?? [];
+    this.school = o.school ?? { name: '自校', prefectureId: 'tokyo' };
+    this.staff = o.staff ?? { manager: null };
     this.money = o.money ?? REPUTATION.budget[rankOf(this.reputation.points)];
     this.equipment = [...(o.equipment ?? [])];
     this.events = o.events ?? EVENTS;
     this.rng = new Rng(o.seed * 131 + 17);
     this.onPractice = o.onPractice;
     this.seed = o.seed;
-    this.schools = o.schools ?? makePrefecture(o.seed);
+    this.schools = o.schools ?? makePrefecture(o.seed, o.school?.prefectureId);
     for (let i = 0; i < HAND.size; i++) this.hand.push(this.draw());
   }
 
@@ -640,11 +667,11 @@ export class Season {
   private startTournament(id: TournamentDef['id'], notes: string[]) {
     const def = TOURNAMENTS[id];
     if (def.kind === 'national' && !this.qualified[id]) { notes.push(`${def.name}（出場なし）`); return; }
-    const own: Entry = { id: 'own', name: '自校', strength: this.ownStrength(), own: true };
+    const own: Entry = { id: 'own', name: this.school.name, strength: this.ownStrength(), own: true };
     const rng = new Rng(hashSeed(`${id}-${this.year}-${this.seed}`));
     const others: Entry[] = def.kind === 'prelim'
       ? this.schools.map(sc => ({ id: sc.id, name: sc.name, strength: sc.strength }))
-      : makeNationals(rng, 31, new Set(this.schools.map(sc => sc.name)));
+      : makeNationals(rng, 31, new Set(this.schools.map(sc => sc.name)), this.school.prefectureId);
     const t = new Tournament(def, [own, ...others], rng, this.year);
     this.tournaments[id] = t;
     notes.push(`${def.name}が始まりました`);
@@ -705,7 +732,7 @@ export class Season {
       const err = checkRegistration(ps, registered);
       if (err) throw new Error(err);
     }
-    const own = autoLineup(ps.filter(p => registered.includes(p.id)), '自校', { attack: 'balance', block: 'spread', receive: 'back' });
+    const own = autoLineup(ps.filter(p => registered.includes(p.id)), this.school.name, { attack: 'balance', block: 'spread', receive: 'back' });
     const opp = this.schoolTeam(pm.opponent, `${pm.title}-${this.day}-opp`);
     const starters = [...own.team.rotation.map(s => s.player.id), ...(own.team.libero ? [own.team.libero.id] : [])];
     return {
@@ -945,6 +972,11 @@ export class Season {
     if (id === 'entrance') {
       this.newcomers = enroll(this.squad, this.year, this.gender, this.rng, REPUTATION.newcomers[rankOf(this.reputation.points)]);
       notes.push(`新入生が${this.newcomers.length}人入部しました`);
+      // マネージャーがいなければ（前の人が卒業した）、新しい人が入る
+      if (!this.staff.manager) {
+        this.staff.manager = newManager(this.rng, this.year, this.squad.players.map(p => p.name));
+        notes.push(`新しいマネージャー（${this.staff.manager.name}）が入部しました`);
+      }
     } else if (id === 'physical') {
       this.measured = measure(this.squad, this.year);
       notes.push(`身体測定：${this.measured.length ? this.measured.map(m => `${this.squad.players.find(p => p.id === m.id)!.number}番 +${m.cm}cm`).join('、') : '身長が伸びた選手はいません'}`);
@@ -959,6 +991,12 @@ export class Season {
     } else if (id === 'graduation') {
       this.graduates = graduate(this.squad, this.year);
       notes.push(`3年生${this.graduates.length}人が卒業しました`);
+      // マネージャーも3年生なら卒業する（あいさつの文章は後で）
+      const m = this.staff.manager;
+      if (m && this.year - m.enrollYear + 1 >= 3) {
+        notes.push(`マネージャー（${m.name}）が卒業しました`);
+        this.staff.manager = null;
+      }
     }
     return true;
   }
@@ -1047,7 +1085,7 @@ export class Season {
       practiceOpen: d.practiceOpen, outbox: d.outbox, campEnding: d.campEnding, tournaments,
       qualified: d.qualified, tournamentDay: d.tournamentDay, pendingMatch: d.pendingMatch, repGained: d.repGained,
       skillOffer: d.skillOffer, scheduledMatch: d.scheduledMatch, matchChoices: d.matchChoices, matchInvite: d.matchInvite,
-      schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs,
+      schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs, school: links.school, staff: links.staff,
     });
     return s;
   }
@@ -1082,3 +1120,9 @@ export function autoCard(s: Season, restBelow = 45): number {
   return practice >= 0 ? practice : s.firstUsable();
 }
 
+/** 新しいマネージャー（名字だけ。部員の名前となるべくかぶらないもの） */
+export function newManager(rng: Rng, enrollYear: number, avoid: string[] = []): Manager {
+  let name = rng.pick(SURNAMES);
+  for (let k = 0; k < 20 && avoid.includes(name); k++) name = rng.pick(SURNAMES);
+  return { name, enrollYear };
+}

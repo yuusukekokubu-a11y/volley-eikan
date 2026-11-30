@@ -91,7 +91,7 @@ describe('セーブ', () => {
     const f = JSON.parse(serialize(c));
     expect(f.version).toBe(SAVE_VERSION);
     // 仮の古い版（版0）：直し方があれば読める
-    MIGRATIONS[0] = d => ({ ...d, version: 1 });
+    MIGRATIONS[0] = d => ({ ...d, version: SAVE_VERSION });
     expect(body(deserialize(JSON.stringify({ ...f, version: 0 }), { events: [] }))).toBe(body(c));
     delete MIGRATIONS[0];
     expect(() => deserialize(JSON.stringify({ ...f, version: 0 }))).toThrow();

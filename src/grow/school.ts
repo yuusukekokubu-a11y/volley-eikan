@@ -5,6 +5,7 @@
 import { SCHOOLS, SQUAD_LIMIT } from './constants';
 import { bestRole } from './roster';
 import { SURNAMES } from './names';
+import { PREFECTURES, prefectureById } from './prefectures';
 import { makePlayer } from '../sim/sample';
 import { Rng } from '../sim/rng';
 import { TRAITS } from '../sim/traits';
@@ -23,28 +24,48 @@ export interface School {
 
 const KEYS: TrainKey[] = ['jump', 'power', 'speed', 'technique', 'block', 'stamina'];
 
-/** 県内の学校を作る（自チームを除く31校）。名門は少なく、中堅・弱小が多い */
-export function makePrefecture(seed: number): School[] {
+/** 地名から学校の名前を作る。地名が足りない時は「〇〇東」「〇〇中央」などの形も使う。used の名前は避ける */
+export function schoolNames(rng: Rng, places: string[], n: number, used: Set<string> = new Set()): string[] {
+  const shuffled = [...places];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng.range(0, i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const out: string[] = [];
+  const add = (name: string) => { if (out.length < n && !used.has(name) && !out.includes(name)) out.push(name); };
+  for (const p of shuffled) add(`${p}高校`);
+  for (const suffix of SCHOOLS.nameSuffixes) for (const p of shuffled) add(`${p}${suffix}高校`);
+  return out;
+}
+
+/** 県内の学校を作る（自チームを除く31校）。名前はその県の地名から。名門は少なく、中堅・弱小が多い */
+export function makePrefecture(seed: number, prefectureId = 'tokyo'): School[] {
   const rng = new Rng(seed * 53 + 11);
-  const names = [...SCHOOLS.names].sort(() => rng.next() - 0.5);
+  const names = schoolNames(rng, prefectureById(prefectureId).places, 31);
   const out: School[] = [];
   for (const band of SCHOOLS.bands) {
     for (let i = 0; i < band.count; i++) {
       const s = Math.round((band.strength + rng.normal() * SCHOOLS.spread) * 10) / 10;
-      out.push({ id: `pref${out.length + 1}`, name: `${names[out.length]}高校`, strength: s, base: s });
+      out.push({ id: `pref${out.length + 1}`, name: names[out.length], strength: s, base: s });
     }
   }
   return out;
 }
 
-/** 本戦の相手（他県の代表）を作る */
-export function makeNationals(rng: Rng, n: number, used: Set<string>): School[] {
+/** 本戦の相手（他県の代表）を作る。名前はそれぞれの県の地名から（県の名前も添える） */
+export function makeNationals(rng: Rng, n: number, used: Set<string>, ownPrefectureId = 'tokyo'): School[] {
+  const others = PREFECTURES.filter(p => p.id !== ownPrefectureId);
+  for (let i = others.length - 1; i > 0; i--) {
+    const j = Math.floor(rng.range(0, i + 1));
+    [others[i], others[j]] = [others[j], others[i]];
+  }
   const out: School[] = [];
-  const pool = SCHOOLS.names.filter(x => !used.has(`${x}高校`));
   for (let i = 0; i < n; i++) {
+    const pref = others[i % others.length];
     const s = Math.round(rng.range(SCHOOLS.national.min, SCHOOLS.national.max) * 10) / 10;
-    const name = pool.length ? pool.splice(Math.floor(rng.range(0, pool.length)), 1)[0] : `第${i + 1}`;
-    out.push({ id: `nat${i + 1}`, name: `${SCHOOLS.nationalPrefix[i % SCHOOLS.nationalPrefix.length]}${name}高校`, strength: s, base: s });
+    const [name] = schoolNames(rng, pref.places, 1, used);
+    used.add(name);
+    out.push({ id: `nat${i + 1}`, name: `${name}（${pref.name.replace(/[都府県]$/, '')}）`, strength: s, base: s });
   }
   return out;
 }

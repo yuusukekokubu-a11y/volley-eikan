@@ -7,7 +7,7 @@ import type { EventDef } from './events';
 import type { PracticeHook } from './season';
 
 /** セーブの形の版。形を変えたら上げ、MIGRATIONS に直し方を足す */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_KEY = 'volley-eikan-save';
 
 export interface SaveFile {
@@ -17,8 +17,14 @@ export interface SaveFile {
   career: CareerData;
 }
 
-/** 古い版から1つ新しい版へ直す（版 n → n+1）。今は版1だけなので空 */
-export const MIGRATIONS: Record<number, (d: SaveFile) => SaveFile> = {};
+/** 古い版から1つ新しい版へ直す（版 n → n+1） */
+export const MIGRATIONS: Record<number, (d: SaveFile) => SaveFile> = {
+  // 版1 → 2：自分の学校の名前と県、マネージャーを足す（版1のセーブは「自校」・東京都、マネージャーはその年度の1年生）
+  1: d => ({
+    ...d, version: 2,
+    career: { ...d.career, school: { name: '自校', prefectureId: 'tokyo' }, staff: { manager: { name: '佐藤', enrollYear: d.career.season.year } } },
+  }),
+};
 
 /** 文字列にする */
 export function serialize(c: Career, now = new Date()): string {
