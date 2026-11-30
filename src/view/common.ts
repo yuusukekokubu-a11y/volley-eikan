@@ -1,6 +1,6 @@
 // 描画で共通に使うもの。
 
-import type { TeamId } from '../sim/types';
+import type { Tactics, TeamId } from '../sim/types';
 
 export const TEAM_COLOR: Record<TeamId, { main: string; libero: string }> = {
   A: { main: '#d23b3b', libero: '#f2a33a' },
@@ -25,3 +25,11 @@ export function abilityRank(v: number): string {
 
 /** ポジション適性の記号（0〜3の段階） */
 export const APT_MARK = ['－', '△', '○', '◎'];
+
+/** 方針（作戦3項目）の選択肢と呼び名 */
+export const TACTIC_OPTS: { key: keyof Tactics; label: string; items: [string, string][] }[] = [
+  { key: 'attack', label: '攻撃', items: [['ace', 'エース中心'], ['balance', 'バランス'], ['quick', '速攻中心']] },
+  { key: 'block', label: 'ブロック', items: [['bunch', 'バンチ'], ['spread', 'スプレッド'], ['dedicate', 'デディケート']] },
+  { key: 'receive', label: 'レシーブ', items: [['front', '前寄り'], ['back', '後ろ寄り']] },
+];
+export const TACTIC_NAME: Record<string, string> = Object.fromEntries(TACTIC_OPTS.flatMap(o => o.items));

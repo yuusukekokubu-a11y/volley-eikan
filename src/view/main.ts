@@ -10,7 +10,7 @@ import { OWN, SetGame, type StopInfo } from '../sim/match';
 import { makeBench, makeTeam } from '../sim/sample';
 import { TRAITS } from '../sim/traits';
 import type { AttackTactic, BlockTactic, Gender, Player, RallyRecord, ReceiveTactic, Role, Tactics, TeamId, TeamState } from '../sim/types';
-import { PLAYBACK_RATE } from './common';
+import { PLAYBACK_RATE, TACTIC_NAME, TACTIC_OPTS } from './common';
 import { Playback, pointText } from './playback';
 import { bindRows, playerRowHtml, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { Render3D } from './render3d';
@@ -227,11 +227,6 @@ function resultsHtml(): string {
     `<div>第${i + 1}セット　赤 ${r.A} - ${r.B} 青　<small>（${TEAM_NAME[r.winner]}）</small></div>`).join('');
 }
 
-const TACTIC_OPTS: { key: keyof Tactics; label: string; items: [string, string][] }[] = [
-  { key: 'attack', label: '攻撃', items: [['ace', 'エース中心'], ['balance', 'バランス'], ['quick', '速攻中心']] },
-  { key: 'block', label: 'ブロック', items: [['bunch', 'バンチ'], ['spread', 'スプレッド'], ['dedicate', 'デディケート']] },
-  { key: 'receive', label: 'レシーブ', items: [['front', '前寄り'], ['back', '後ろ寄り']] },
-];
 
 /** 方針（作戦3項目）のボタン。押すと on(key, value) */
 function tacticsHtml(cur: Tactics): string {
@@ -262,7 +257,6 @@ function openLineup() {
   renderLineup();
 }
 
-const TACTIC_NAME: Record<string, string> = Object.fromEntries(TACTIC_OPTS.flatMap(o => o.items));
 
 /** データ分析（監督特能）：相手の方針・エース・主な選手の緑（行動の傾向）を見せる */
 function scoutingHtml(): string {
@@ -624,6 +618,8 @@ if (embed) {
     gender = embedOptions.gender;
     bestOf = embedOptions.bestOf;
     newMatch();
+    // 試合前の設定は育成の試合前の画面で済ませているので、すぐに第1セットへ
+    beginSet();
   });
   window.parent.postMessage({ type: 'matchReady' }, '*');
 } else newMatch();

@@ -106,7 +106,7 @@ export class Career {
       seed: this.seedOf(year), squad: s.squad, year, gender: this.gender,
       policy: s.policy as TeamPolicy, money: s.money + REPUTATION.budget[rankOf(this.reputation.points)], equipment: s.equipment, flags: s.flags,
       events: this.o.events, onPractice: this.o.onPractice, schools: this.schools,
-      reputation: this.reputation, managerSkills: this.managerSkills, obs: this.graduates, school: this.school, staff: this.staff,
+      reputation: this.reputation, managerSkills: this.managerSkills, obs: this.graduates, school: this.school, staff: this.staff, matchPlan: s.matchPlan,
     });
     return this.season;
   }

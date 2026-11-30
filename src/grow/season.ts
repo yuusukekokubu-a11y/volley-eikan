@@ -23,6 +23,7 @@ import { fill, TEXTS, type Message } from './texts';
 import { addEfficiency, applyPractice, dailyCondition, EQUIPMENT, gymLevel } from './practice';
 import { TRAINING_TEXT } from './panelEvents';
 import { bestRole, enroll, graduate, measure, type Graduate } from './roster';
+import { buildLineup, DEFAULT_TACTICS, type Lineup, type MatchPlan } from './lineup';
 import { EVENTS, pickEvent, pickSome, resolveEvent, type EventDef, type EventWorld, type PendingEvent } from './events';
 
 /** 練習を渡す口：使ったカードの練習・練習した日数・経験値の倍率（黄パネルで増える）・練習した選手 */
@@ -55,6 +56,8 @@ export interface SeasonOptions {
   school?: SchoolInfo;
   /** マネージャー（育成全体で持つ） */
   staff?: Staff;
+  /** 試合前の設定（前の年度から引き継ぐ） */
+  matchPlan?: MatchPlan;
 }
 
 /** 試合を待っている（大会の1試合・練習試合）。playMatch（結果だけ）か、試合画面で行って finishMatch で続ける */
@@ -215,6 +218,8 @@ export interface SeasonData {
   matchChoices: MatchOpponent[] | null;
   matchInvite: MatchOpponent | null;
   cardEff?: Record<string, number> | null;
+  matchPlan?: MatchPlan;
+  regLock?: { tournamentId: string; ids: string[] } | null;
 }
 
 interface SavedEvent {
@@ -273,6 +278,10 @@ export class Season {
   private outbox: Message[] = [];
   /** 今使っている練習カードで効く練習効率（選手ごと。カードを使った時に取り出す） */
   private cardEff: Record<string, number> | null = null;
+  /** 試合前の設定（スタメン・並び・作戦）。前の試合から引き継ぐ */
+  matchPlan: MatchPlan = { lineup: null, tactics: { ...DEFAULT_TACTICS } };
+  /** 大会の登録（1試合目の後は、その大会の間は変えられない） */
+  regLock: { tournamentId: string; ids: string[] } | null = null;
   private readonly effOf = (p: Player): number => this.cardEff?.[p.id] ?? 1;
   /** 合宿の最後の日を過ぎた（その日の練習の後に、終わりの台詞を出す） */
   private campEnding = false;
@@ -320,6 +329,7 @@ export class Season {
     this.obs = o.obs ?? [];
     this.school = o.school ?? { name: '自校', prefectureId: 'tokyo' };
     this.staff = o.staff ?? { managers: [] };
+    if (o.matchPlan) this.matchPlan = o.matchPlan;
     this.money = o.money ?? REPUTATION.budget[rankOf(this.reputation.points)];
     this.equipment = [...(o.equipment ?? [])];
     this.events = o.events ?? EVENTS;
@@ -767,10 +777,38 @@ export class Season {
     return autoLineup(players, e.name, randomTactics(new Rng(hashSeed(key))));
   }
 
-  /** 登録の初期値（大会は12人まで。練習試合は全員） */
+  /** 大会の登録が決まっている（その大会の1試合目の後） */
+  get registrationLocked(): boolean {
+    const pm = this.pendingMatch;
+    return !!pm?.limit && !!this.regLock && this.regLock.tournamentId === pm.tournamentId;
+  }
+
+  /** 登録の初期値（大会は12人まで。前の大会の登録を使えるだけ使う。練習試合は全員） */
   defaultRegistration(): string[] {
     const ps = this.active();
-    return this.pendingMatch?.limit ? autoRegister(ps) : ps.map(p => p.id);
+    if (!this.pendingMatch?.limit) return ps.map(p => p.id);
+    if (this.registrationLocked) return this.regLock!.ids.filter(id => ps.some(p => p.id === id));
+    const prev = this.regLock?.ids.filter(id => ps.some(p => p.id === id));
+    if (prev && !checkRegistration(ps, prev)) return prev;
+    return autoRegister(ps);
+  }
+
+  /** 試合前の画面で決めた並びと作戦を残す（次の試合に引き継ぐ） */
+  setMatchPlan(plan: MatchPlan) {
+    this.matchPlan = { lineup: plan.lineup, tactics: { ...plan.tactics } };
+  }
+
+  /** 登録した選手と、引き継いだ並び・作戦から作るチーム（並びが使えなければ自動で決める） */
+  ownLineup(registered: string[]): Lineup {
+    const ps = this.active().filter(p => registered.includes(p.id));
+    return buildLineup(ps, this.matchPlan.lineup, this.school.name, this.matchPlan.tactics);
+  }
+
+  /** 相手のチーム（試合前の画面の「相手」でも使う。同じ試合なら同じ部員と並び） */
+  opponentLineup(): Lineup {
+    const pm = this.pendingMatch;
+    if (!pm) throw new Error('試合はありません');
+    return this.schoolTeam(pm.opponent, `${pm.title}-${this.day}-opp`);
   }
 
   /** 試合の画面に渡すもの。registered を省くと登録の初期値 */
@@ -779,11 +817,12 @@ export class Season {
     if (!pm) throw new Error('試合はありません');
     const ps = this.active();
     if (pm.limit) {
+      if (this.registrationLocked) registered = this.defaultRegistration();
       const err = checkRegistration(ps, registered);
       if (err) throw new Error(err);
     }
-    const own = autoLineup(ps.filter(p => registered.includes(p.id)), this.school.name, { attack: 'balance', block: 'spread', receive: 'back' });
-    const opp = this.schoolTeam(pm.opponent, `${pm.title}-${this.day}-opp`);
+    const own = this.ownLineup(registered);
+    const opp = this.opponentLineup();
     const starters = [...own.team.rotation.map(s => s.player.id), ...(own.team.libero ? [own.team.libero.id] : [])];
     return {
       options: { managerSkills: this.managerSkills.map(x => x.id), gender: this.gender, bestOf: pm.bestOf, seed: hashSeed(`${pm.title}-${this.year}-${this.day}`), teams: { A: own.team, B: opp.team }, bench: { A: own.bench, B: opp.bench } },
@@ -868,6 +907,8 @@ export class Season {
       this.trySkill('coach', notes, { school: pm.opponent.name });
     } else {
       const t = this.tournaments[pm.tournamentId!]!;
+      // 大会の登録：1試合目の後は、その大会の間は変えられない
+      if (this.regLock?.tournamentId !== pm.tournamentId) this.regLock = { tournamentId: pm.tournamentId!, ids: [...registered] };
       if (o.win) notes.push(`報奨 ${this.rewardWin('tournament', t.round + 1).toLocaleString()}円`);
       if (o.win) this.gainRep(t.def.kind === 'prelim' ? REPUTATION.gain.prelimWin : REPUTATION.gain.nationalWin, notes);
       this.afterBout(t, o.win, setCount(o.sets), notes);
@@ -1116,7 +1157,7 @@ export class Season {
       practiceOpen: this.practiceOpen, outbox: this.outbox, campEnding: this.campEnding, tournaments: tours,
       qualified: this.qualified, tournamentDay: this.tournamentDay, pendingMatch: this.pendingMatch, repGained: this.repGained,
       skillOffer: this.skillOffer, scheduledMatch: this.scheduledMatch, matchChoices: this.matchChoices, matchInvite: this.matchInvite,
-      cardEff: this.cardEff,
+      cardEff: this.cardEff, matchPlan: this.matchPlan, regLock: this.regLock,
     };
   }
 
@@ -1144,7 +1185,7 @@ export class Season {
       practiceOpen: d.practiceOpen, outbox: d.outbox, campEnding: d.campEnding, tournaments,
       qualified: d.qualified, tournamentDay: d.tournamentDay, pendingMatch: d.pendingMatch, repGained: d.repGained,
       skillOffer: d.skillOffer, scheduledMatch: d.scheduledMatch, matchChoices: d.matchChoices, matchInvite: d.matchInvite,
-      cardEff: d.cardEff ?? null, effOf: (p: Player) => s.cardEff?.[p.id] ?? 1,
+      cardEff: d.cardEff ?? null, matchPlan: d.matchPlan ?? { lineup: null, tactics: { ...DEFAULT_TACTICS } }, regLock: d.regLock ?? null, effOf: (p: Player) => s.cardEff?.[p.id] ?? 1,
       schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs, school: links.school, staff: links.staff,
     });
     return s;

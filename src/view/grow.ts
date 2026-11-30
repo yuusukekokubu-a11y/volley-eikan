@@ -13,10 +13,9 @@ import { clearSave, exportSave, importSave, loadFrom, saveTo, type Store } from 
 import { enroll } from '../grow/roster';
 import { leadManager, type LandingPreview, type MatchOpponent, type StepResult } from '../grow/season';
 import type { MatchOutcome } from '../grow/matchplay';
-import { isLibero } from '../grow/school';
-import { SQUAD_LIMIT } from '../grow/constants';
+import { openPregame } from './pregame';
 import type { Tournament } from '../grow/tournament';
-import { rankName, rankOf, schoolRankName } from '../grow/reputation';
+import { rankName, rankOf } from '../grow/reputation';
 import { PREFECTURES, prefectureById } from '../grow/prefectures';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { fill, TEXTS, type Message } from '../grow/texts';
@@ -63,7 +62,6 @@ function autosave() {
 }
 const log: string[] = [];
 
-const bestRole = (p: Player): Role => (Object.entries(p.aptitude) as [Role, number][]).sort((a, b) => b[1] - a[1])[0][0];
 
 /** マグネットの文字（色だけで分かるものは空） */
 const MARK: Partial<Record<Panel['kind'], string>> = { training: '特', seminar: '研', ob: 'OB', branch: '分' };
@@ -380,34 +378,12 @@ function openShop() {
 
 // ---------------- 試合（大会・練習試合） ----------------
 
-/** 試合前：登録（大会だけ）と、結果だけ／試合を見る */
+/** 試合前：部室の壁のホワイトボード（スタメン・作戦・相手、見せ方と試合開始） */
 function openMatch() {
-  const pm = season.pendingMatch!;
-  let reg = season.defaultRegistration();
-  const draw = () => {
-    const ps = season.squad.players.filter(p => !p.retired);
-    const libs = ps.filter(p => reg.includes(p.id) && isLibero(p)).length;
-    const regHtml = pm.limit
-      ? `<div class="text" style="font-size:13px">登録 ${reg.length}/${SQUAD_LIMIT.size}人（リベロ ${libs}/${SQUAD_LIMIT.libero}人）</div>
-         <div class="reg">${ps.map(p => `<button class="${reg.includes(p.id) ? 'on' : 'off'}" data-reg="${p.id}">${p.number} ${p.name} ${ROLE_NAME[bestRole(p)].slice(0, 3)}</button>`).join('')}</div>`
-      : '';
-    let err = '';
-    try { season.matchSetup(reg); } catch (e) { err = (e as Error).message; }
-    $('modalBox').innerHTML = `<div class="text">${pm.title}：${pm.opponent.name}（評判 ${schoolRankName(pm.opponent.strength)}・強さ ${abilityRank(pm.opponent.strength)}${Math.round(pm.opponent.strength)}）／${career.school.name}（評判 ${rankName(season.reputation.points)}・強さ ${abilityRank(season.ownStrength())}${Math.round(season.ownStrength())}）／${pm.bestOf}セットマッチ</div>
-      ${regHtml}${err ? `<div class="text" style="color:#ff9d7a;font-size:13px">${err}</div>` : ''}
-      <div class="choices"><button id="mAuto" ${err ? 'disabled' : ''}>結果だけ</button><button id="mWatch" ${err ? 'disabled' : ''}>試合を見る</button></div>`;
-    for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-reg]'))) {
-      b.onclick = () => {
-        const id = b.getAttribute('data-reg')!;
-        reg = reg.includes(id) ? reg.filter(x => x !== id) : [...reg, id];
-        draw();
-      };
-    }
-    ($('mAuto') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); afterMatch(season.playMatch(reg)); };
-    ($('mWatch') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); watchMatch(reg); };
-  };
-  draw();
-  $('modal').classList.remove('hidden');
+  openPregame({
+    season, schoolName: career.school.name,
+    start: (reg, show) => (show === 'watch' ? watchMatch(reg) : afterMatch(season.playMatch(reg))),
+  });
 }
 
 /** 試合を見る：試合の画面（match.html）を重ねて開き、終わったら結果を受け取る（試合の3画面を作り込む時に、ページの中の画面にする） */
