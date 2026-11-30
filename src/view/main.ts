@@ -3,7 +3,7 @@
 // セットの中で止まる場面では、仮の停止画面（タイムアウト・選手交代・試合に戻る）を出す。
 // 画面の見た目は第4段階（デザイン）で作り込む。
 
-import { FATIGUE } from '../sim/constants';
+import { FATIGUE, MATCH } from '../sim/constants';
 import { Match, type BestOf, type MatchOptions } from '../sim/game';
 import { aceOf, MANAGER_MAX, MANAGER_SKILL_IDS, MANAGER_SKILLS } from '../sim/manager';
 import { OWN, SetGame, type StopInfo } from '../sim/match';
@@ -12,7 +12,7 @@ import { TRAITS } from '../sim/traits';
 import type { AttackTactic, BlockTactic, Gender, Player, RallyRecord, ReceiveTactic, Role, Tactics, TeamId, TeamState } from '../sim/types';
 import { PLAYBACK_RATE, TACTIC_NAME, TACTIC_OPTS } from './common';
 import { Playback, pointText } from './playback';
-import { bindRows, playerRowHtml, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
+import { bindRows, playerRowHtml, ROLE_SHORT, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { Render3D } from './render3d';
 
 const SPEEDS = [1, 2, 4];
@@ -144,7 +144,38 @@ function showMessage(text: string) {
 }
 
 function setsText(): string {
-  return `セット 赤${match.setsWon.A}-${match.setsWon.B}青`;
+  return `セット ${teamName('A')}${match.setsWon.A}-${match.setsWon.B}${teamName('B')}`;
+}
+
+/** チームの呼び名：育成から開いた時は学校の名前、試合だけの確認では赤・青 */
+function teamName(t: TeamId): string {
+  return embed ? match.lineups[t].name : TEAM_NAME[t];
+}
+
+/** 作戦ボードの選手のマグネット（背番号の丸いマグネットと、手書きの名前・ポジション） */
+function magnetHtml(p: Player | undefined, role: string, o: { attrs?: string; cls?: string; tired?: boolean; tag?: 'button' | 'div' } = {}): string {
+  const tag = o.tag ?? 'div';
+  return `<${tag} class="bm ${o.cls ?? ''} ${p ? '' : 'empty'}" ${o.attrs ?? ''}><span class="dot">${p ? p.number : '－'}</span>
+    <span class="nm">${p ? (embed ? p.name : `${p.number}番`) : ''}</span><span class="rl">${role}${o.tired ? '<b class="tired">疲</b>' : ''}</span></${tag}>`;
+}
+
+/** 作戦ボードのコート（上がネット。前衛はゾーン4・3・2、後衛はゾーン5・6・1） */
+function courtHtml(cell: (i: number) => string): string {
+  return `<div class="bcourt"><div class="netline"></div><div class="crow">${[3, 2, 1].map(cell).join('')}</div><div class="atk"></div><div class="crow">${[4, 5, 0].map(cell).join('')}</div></div>`;
+}
+
+/** ボードの見出し：得点・止まった理由・セット */
+function headHtml(main: string, sub: string, side = ''): string {
+  return `<span class="hs">${main}</span><span class="hr">${sub}</span><span class="grow1"></span><span class="hside">${side}</span>`;
+}
+
+/** セットの数（見出し） */
+function setScoreHtml(): string {
+  return `${teamName('A')} <small>セット</small> <b>${match.setsWon.A}-${match.setsWon.B}</b> ${teamName('B')}`;
+}
+
+function scoreHtml(a: number, b: number): string {
+  return `${teamName('A')} <b>${a}</b> - <b>${b}</b> ${teamName('B')}`;
 }
 
 function updateHud() {
@@ -224,7 +255,7 @@ function modeButton(redraw: () => void): HTMLButtonElement {
 function resultsHtml(): string {
   if (!match.results.length) return '';
   return match.results.map((r, i) =>
-    `<div>第${i + 1}セット　赤 ${r.A} - ${r.B} 青　<small>（${TEAM_NAME[r.winner]}）</small></div>`).join('');
+    `<div class="setline">第${i + 1}セット　<b>${r.A} - ${r.B}</b>　<small>${teamName(r.winner)}</small></div>`).join('');
 }
 
 
@@ -280,36 +311,37 @@ function renderLineup() {
   const pre = match.phase === 'pregame';
   const r = team.rotation;
   const sel = (p: Pick) => JSON.stringify(p) === JSON.stringify(pick) ? 'on' : '';
-  const zone = (i: number) => {
-    const p = r[i].player;
-    return `<button class="zone ${sel({ kind: 'slot', i })}" data-slot="${i}">${p.number}<br><small>${ROLE_NAME[r[i].role].slice(0, 3)}</small>${tiredHtml(p, match.fatigue) ? '<br><small class="tired">疲れ</small>' : ''}</button>`;
-  };
+  const zone = (i: number) => magnetHtml(r[i].player, ROLE_SHORT[r[i].role], { tag: 'button', attrs: `data-slot="${i}"`, cls: sel({ kind: 'slot', i }), tired: !!tiredHtml(r[i].player, match.fatigue) });
   const lib = team.libero;
   const next = match.results.length + 1;
-  const head = pre && embed
-    ? `<div class="reason">試合前（${bestOf}セットマッチ）</div>`
-    : pre
-    ? `<div class="reason">試合前</div><div class="hint">試合の形</div>
-       <span class="picklist">${([3, 5] as BestOf[]).map(n => `<button class="pick ${bestOf === n ? 'on' : ''}" data-best="${n}">${n}セットマッチ</button>`).join('')}</span>`
-    : `<div class="big">${setsText()}</div><div class="reason">セット間（次は第${next}セット${match.nextIsFinal ? '・最終' : ''}）</div>${resultsHtml()}`;
-  $('stopLeft').innerHTML = `
-    <div class="card">${head}</div>
-    <div class="card"><div class="rot pickable"><div class="net">ネット（左からゾーン4・3・2／下の段はゾーン5・6・1）</div>
-      ${zone(3)}${zone(2)}${zone(1)}${zone(4)}${zone(5)}${zone(0)}</div>
-      <div class="librow"><button class="zone ${sel({ kind: 'libero' })}" data-lib="1">リベロ ${lib ? lib.number : '－'}</button>
-      <button class="zone" data-rot="1">並びを回す</button></div></div>`;
-  const benchRows = match.bench[OWN].map(p =>
-    `<button class="pick ${sel({ kind: 'bench', id: p.id })}" data-bench="${p.id}">${p.number} ${ROLE_NAME[bestRole(p)]}${tiredHtml(p, match.fatigue) ? '（疲れ）' : ''}</button>`).join('');
+  $('stopHead').innerHTML = pre
+    ? headHtml('試合前', '', `${bestOf}セットマッチ`)
+    : headHtml(setScoreHtml(), `次は第${next}セット${match.nextIsFinal ? '（最終セット）' : ''}`, `${bestOf}セットマッチ`);
+  const pickBest = pre && !embed
+    ? `<div class="hint">試合の形</div><span class="picklist">${([3, 5] as BestOf[]).map(n => `<button class="pick ${bestOf === n ? 'on' : ''}" data-best="${n}">${n}セットマッチ</button>`).join('')}</span>`
+    : '';
+  $('stopLeft').innerHTML = `${courtHtml(zone)}
+    <div class="librow">${magnetHtml(lib, 'L', { tag: 'button', attrs: 'data-lib="1"', cls: `lib ${sel({ kind: 'libero' })}` })}<span class="grow1"></span>
+      <button class="pick" data-rot="1">並びを回す</button></div>
+    ${pre ? '' : `<div class="results">${resultsHtml()}</div>`}${pickBest}`;
   const skillRow = pre && !embed
     ? `<div class="brow"><span class="label">監督特能</span><span class="picklist">${MANAGER_SKILL_IDS.map(id =>
       `<button class="pick ${managerSkills.includes(id) ? 'on' : ''}" data-ms="${id}">${MANAGER_SKILLS[id].name}</button>`).join('')}</span></div>
       <div class="hint">監督特能は試作用に3つまで選べる（獲得・失効は育成の段階で作る）</div>`
-    : `<div class="hint">監督特能：${managerSkills.map(id => MANAGER_SKILLS[id].name).join('・') || 'なし'}</div>`;
+    : '';
   $('stopRight').innerHTML = `${skillRow}${scoutingHtml()}
-    ${embed ? '' : '<div class="hint">2か所を続けて押すと入れ替え（控え→位置・リベロで先発と交代）</div>'}
-    <div class="brow"><span class="label">控え</span><span class="picklist">${benchRows || '－'}</span></div>
+    ${embed ? '' : '<div class="hint">2か所を続けて押すと入れ替え（コートのマグネット→控えの行・リベロ）</div>'}
     ${tacticsHtml(team.tactics)}`;
-  mountRoster($('stopRight'), rosterParts(team, match.bench[OWN], match.fatigue, 'pregame'));
+  // 一覧：マグネットを選んでいる時は、入れられる控えの行が光り、押すと入れ替え。選んでいない時は詳細
+  const parts = rosterParts(team, match.bench[OWN], match.fatigue, 'pregame');
+  const benchIds = new Set(match.bench[OWN].map(p => p.id));
+  $('stopRight').insertAdjacentHTML('beforeend', pick ? parts.html.replace(/class="prow ([^"]*)" data-player="([^"]+)"/g,
+    (m, cls, id) => (benchIds.has(id) ? `class="prow ${cls} sel" data-player="${id}"` : m)) : parts.html);
+  bindRows($('stopRight'), id => {
+    if (pick && benchIds.has(id)) { tapLineup({ kind: 'bench', id }); return; }
+    const it = parts.find(id);
+    if (it) showPlayerDetail($('app'), it[0], it[1]);
+  });
 
   // 試合の形（試合前だけ）。並びを保ったまま作り直す
   for (const b of Array.from($('stopLeft').querySelectorAll<HTMLButtonElement>('button[data-best]'))) {
@@ -332,9 +364,6 @@ function renderLineup() {
     pick = null;
     renderLineup();
   };
-  for (const b of Array.from($('stopRight').querySelectorAll<HTMLButtonElement>('button[data-bench]'))) {
-    b.onclick = () => tapLineup({ kind: 'bench', id: b.getAttribute('data-bench')! });
-  }
   bindTactics($('stopRight'), (k, v) => {
     match.setTactics(toTactics({ ...match.lineups[OWN].tactics, [k]: v }));
     renderLineup();
@@ -353,7 +382,7 @@ function renderLineup() {
   const box = $('stopButtons');
   box.innerHTML = '';
   box.append(
-    btn(pre ? '試合開始' : `第${next}セットへ`, beginSet),
+    btn(pre ? '試合開始' : `第${next}セットへ`, beginSet, false, 'go'),
     modeButton(renderLineup),
   );
 }
@@ -379,9 +408,9 @@ function tapLineup(p: Exclude<Pick, null>) {
 function openMatchOver() {
   openPanel();
   const w = match.winner!;
-  $('stopLeft').innerHTML = `<div class="card"><div class="big">${setsText()}</div>
-    <div class="reason">試合終了：${TEAM_NAME[w]}の勝ち</div></div>`;
-  $('stopRight').innerHTML = `<div class="card">${resultsHtml()}</div>`;
+  $('stopHead').innerHTML = headHtml(setScoreHtml(), `試合終了　${teamName(w)}の勝ち`);
+  $('stopLeft').innerHTML = `<div class="results big">${resultsHtml()}</div>`;
+  $('stopRight').innerHTML = '';
   const box = $('stopButtons');
   box.innerHTML = '';
   if (embed) {
@@ -391,10 +420,10 @@ function openMatchOver() {
         type: 'matchResult',
         outcome: { win: match.winner === 'A', sets: match.results.map(r => ({ own: r.A, opp: r.B })), lines: match.lines, starters },
       }, '*');
-    }), modeButton(openMatchOver));
+    }, false, 'go'), modeButton(openMatchOver));
     return;
   }
-  box.append(btn('新しい試合', newMatch), modeButton(openMatchOver));
+  box.append(btn('新しい試合', newMatch, false, 'go'), modeButton(openMatchOver));
 }
 
 // ---------------- セットの中の停止画面（仮） ----------------
@@ -413,23 +442,17 @@ function closeStop() {
   advance();
 }
 
-function rotationHtml(g: SetGame): string {
-  const r = g.teams[OWN].rotation;
-  const z = (i: number) => `<div>${r[i].player.number}<br><small>${ROLE_NAME[r[i].role].slice(0, 3)}</small></div>`;
-  // 前衛：ゾーン4・3・2、後衛：ゾーン5・6・1
-  return `<div class="rot"><div class="net">ネット</div>${z(3)}${z(2)}${z(1)}${z(4)}${z(5)}${z(0)}</div>`;
-}
-
 function renderStopMain() {
   const g = game!;
   const s = currentStop!;
+  $('stopHead').innerHTML = headHtml(scoreHtml(g.score.A, g.score.B), s.label, `第${g.setNumber}セット　セット ${match.setsWon.A}-${match.setsWon.B}`);
+  const t = g.teams[OWN];
+  const dots = (n: number) => '<i class="on"></i>'.repeat(n) + '<i></i>'.repeat(Math.max(0, MATCH.timeouts - n));
   $('stopLeft').innerHTML = `
-    <div class="card"><div class="big">赤 ${g.score.A} - ${g.score.B} 青</div><div class="reason">${s.label}</div>
-      <div>第${g.setNumber}セット・${setsText()}</div>
-      ${lastNotices.length ? `<div class="hint">${lastNotices.join('<br>')}</div>` : ''}</div>
-    <div class="card">タイムアウト 残り：${g.timeoutsLeft.A}回<br>選手交代：${g.subsUsed.A} / 6回
-      <br>監督特能：${managerSkills.map(id => MANAGER_SKILLS[id].name).join('・') || 'なし'}${buffsHtml(g)}</div>
-    <div class="card">${rotationHtml(g)}</div>`;
+    ${courtHtml(i => magnetHtml(t.rotation[i].player, ROLE_SHORT[t.rotation[i].role], { tired: (g.fatigue[t.rotation[i].player.id] ?? 0) >= FATIGUE.tiredNote }))}
+    <div class="binfo"><span>タイムアウト <span class="tod">${dots(g.timeoutsLeft.A)}</span></span><span>交代 ${g.subsUsed.A}/6</span>
+      ${t.libero ? `<span>リベロ ${t.libero.number}</span>` : ''}</div>
+    ${buffsHtml(g)}${lastNotices.length ? `<div class="hint">${lastNotices.join('<br>')}</div>` : ''}`;
   const team = g.teams[OWN];
   $('stopRight').innerHTML = '';
   mountRoster($('stopRight'), rosterParts(team, g.bench[OWN], g.fatigue, 'stop'));
@@ -439,7 +462,7 @@ function renderStopMain() {
     btn(`タイムアウト（残り${g.timeoutsLeft[OWN]}）`, chooseSkill, !g.canTimeout()),
     btn('選手交代', chooseOut, g.validSubs().length === 0),
     ...(g.canInstinct() ? [btn('勝負勘', chooseInstinct)] : []),
-    btn('試合に戻る', closeStop, false, 'sub'),
+    btn('試合に戻る', closeStop, false, 'go'),
     modeButton(renderStopMain),
   );
 }
@@ -450,10 +473,10 @@ function buffsHtml(g: SetGame): string {
   const list = g.buffs.map(b => {
     // かかっている側：自分たちへの上乗せは使った側、相手へのものは使われた側
     const user = MANAGER_SKILLS[Object.keys(MANAGER_SKILLS).find(id => MANAGER_SKILLS[id].name === b.name) ?? '']?.opp ? (b.team === 'A' ? 'B' : 'A') : b.team;
-    const target = b.targetId ? `→${TEAM_NAME[b.team]}${[...g.teams[b.team].rotation.map(s => s.player)].find(p => p.id === b.targetId)?.number ?? ''}番` : '';
-    return `${TEAM_NAME[user as TeamId]}の${b.name}${target}`;
+    const target = b.targetId ? `→${teamName(b.team)}${[...g.teams[b.team].rotation.map(s => s.player)].find(p => p.id === b.targetId)?.number ?? ''}番` : '';
+    return `${teamName(user as TeamId)}の${b.name}${target}`;
   });
-  return `<br><span class="hint">効いている：${list.join('・')}</span>`;
+  return `<div class="hint">効いている：${list.join('・')}</div>`;
 }
 
 /** 勝負勘：次の1ラリーだけ方針を変える（1試合1回。タイムアウトの回数は使わない） */

@@ -1,0 +1,95 @@
+/*
+ * 停止画面（セットの中の停止・セット間・試合前・試合終了）：ベンチで監督が持つ小さな作戦ボード（spec.md「試合まわりの見た目」）
+ * ・ボードは1〜2度だけ傾け、周りに体育館の床（木の板）が少し見える
+ * ・作戦ボードのコートに選手のマグネット。文字は手書き風、数字や能力は丸文字
+ * ・汚れは控えめ（育成の部室のボードより少なく）
+ */
+#stop {
+  --hand: 'Yomogi', 'Klee One', 'Hiragino Maru Gothic ProN', sans-serif;
+  --maru: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', sans-serif;
+  --wb-board: #fbfcfd; --wb-ink: #1c2230; --wb-sub: #5b6272; --wb-blue: #1f4fb8; --wb-red: #d63a30; --wb-hl: #fff1c9;
+  /* 共通部品（一覧の行・詳細）の色：ボードに合わせて明るく */
+  --bg: var(--wb-board); --panel: #fff; --panel-2: #fff; --text: var(--wb-ink); --sub: var(--wb-sub);
+  --line: rgba(28, 34, 48, 0.1); --line-2: rgba(28, 34, 48, 0.2); --btn: #e9ecf1;
+  --accent: var(--wb-ink); --accent-text: #fff; --sel: rgba(214, 58, 48, 0.12); --warn: #c0581f; --new: #c98a00; --shade: rgba(28, 34, 48, 0.45);
+  --c-best: #c98a00; --c-good: #1d8a45; --c-normal: #6b7280; --c-bad: #2f6fb8; --c-worst: #6a5acd;
+  padding: 0; gap: 0; color: var(--wb-ink);
+  /* 体育館の床：木の板（継ぎ目と木目）と、端にコートの線 */
+  background:
+    linear-gradient(90deg, transparent 0 calc(100% - 46px), #f4f1ea calc(100% - 46px) calc(100% - 40px), transparent calc(100% - 40px)),
+    repeating-linear-gradient(0deg, rgba(90, 50, 20, 0.16) 0 1px, transparent 1px 34px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 3px, transparent 3px 11px),
+    linear-gradient(180deg, #d8a466, #c98f52);
+}
+/* 作戦ボード：アルミの枠、少し傾けて持っている */
+#stop .bench-board {
+  position: absolute; inset: 12px 18px 12px 16px; display: flex; flex-direction: column; gap: 4px;
+  padding: 6px 12px 8px; background: var(--wb-board); border: 5px solid #c3c8cf; border-radius: 7px;
+  box-shadow: 0 10px 22px rgba(40, 20, 0, 0.35), inset 0 0 0 1px #e3e6ea, inset 0 0 30px rgba(150, 158, 170, 0.1);
+  transform: rotate(-1.2deg); font-family: var(--hand); overflow: hidden;
+}
+#stop .smudge { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#stop .smudge i { position: absolute; display: block; }
+#stop .smudge .e1 { left: 52%; top: 36%; width: 180px; height: 28px; border-radius: 50%; transform: rotate(-3deg);
+  background: radial-gradient(ellipse at center, rgba(120, 130, 150, 0.08), rgba(120, 130, 150, 0) 70%); }
+#stop .smudge .s1 { left: 62%; top: 7px; width: 90px; height: 2px; background: rgba(28, 34, 48, 0.05); transform: rotate(-6deg); }
+#stop .grow1 { flex: 1 1 auto; }
+
+/* 見出し：得点・止まった理由・セット */
+#stopHead { position: relative; display: flex; align-items: baseline; gap: 12px; min-height: 36px; white-space: nowrap; }
+#stopHead .hs { font-family: var(--maru); font-size: 18px; font-weight: 700; }
+#stopHead .hs b { font-size: 24px; font-weight: 900; margin: 0 2px; }
+#stopHead .hr { font-size: 17px; color: var(--wb-red); border-bottom: 2px solid var(--wb-red); }
+#stopHead .hside { font-size: 14px; color: var(--wb-sub); }
+
+#stop #stopMain { position: relative; gap: 12px; }
+#stop #stopLeft { flex: 0 0 236px; gap: 4px; overflow: visible; }
+#stop #stopRight { font-family: var(--maru); }
+
+/* 作戦ボードのコート：マーカーで描いた線。上がネット */
+#stop .bcourt { position: relative; flex: 1 1 auto; min-height: 150px; max-height: 210px; display: flex; flex-direction: column; border: 2.5px solid var(--wb-ink); border-top: none; padding: 0 4px 2px; }
+#stop .bcourt .netline { height: 5px; margin: 0 -6px 2px; background: repeating-linear-gradient(90deg, var(--wb-ink) 0 6px, transparent 6px 9px); border-top: 2.5px solid var(--wb-ink); }
+#stop .bcourt .atk { border-top: 2px dashed rgba(28, 34, 48, 0.45); margin: 1px 0; }
+#stop .crow { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; }
+/* 選手のマグネット */
+#stop .bm { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 1px 0; border: none; background: transparent; color: var(--wb-ink); font-family: var(--hand); min-height: 0; }
+#stop .bm .dot { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #d63a30; color: #fff;
+  font-family: var(--maru); font-weight: 900; font-size: 14px; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.15); }
+#stop .bm .nm { font-size: 12px; line-height: 1.1; white-space: nowrap; }
+#stop .bm .rl { font-family: var(--maru); font-size: 10px; color: var(--wb-sub); line-height: 1; }
+#stop .bm .tired { margin-left: 3px; color: var(--warn); font-weight: 700; }
+#stop .bm.on .dot { outline: 3px solid var(--wb-blue); outline-offset: 2px; }
+#stop .bm.empty .dot { background: #e3e6ea; color: var(--wb-sub); box-shadow: none; }
+#stop .bm.lib { flex-direction: row; gap: 5px; min-height: 44px; }
+#stop .bm.lib .dot { background: #f4c430; color: var(--wb-ink); }
+#stop .librow { display: flex; align-items: center; gap: 6px; }
+
+#stop .binfo { display: flex; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+#stop .tod i { display: inline-block; width: 11px; height: 11px; margin-left: 3px; border-radius: 50%; border: 2px solid var(--wb-ink); vertical-align: -1px; }
+#stop .tod i.on { background: var(--wb-red); border-color: var(--wb-red); }
+#stop .hint { font-size: 13px; color: var(--wb-sub); opacity: 1; margin: 2px 0; }
+#stop .results { font-family: var(--maru); font-size: 13px; }
+#stop .results.big { font-size: 17px; line-height: 1.8; }
+#stop .setline small { color: var(--wb-sub); }
+
+/* 一覧（共通部品の行）：ボードに手書きした名簿 */
+#stop .prow { background: transparent; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.2); }
+#stop .prow.head { position: sticky; top: 0; z-index: 2; background: var(--wb-board); border-bottom: 2px solid var(--wb-ink); font-family: var(--hand); font-size: 12px; opacity: 1; color: var(--wb-sub); }
+#stop .prow.dim { opacity: 0.6; }
+#stop .card { background: transparent; padding: 4px 0; border-radius: 0; }
+#stop .card.scout { background: var(--wb-hl); padding: 4px 8px; border-radius: 2px; }
+
+/* ボタン：丸い札。決める・戻るは赤 */
+#stop #stopButtons { position: relative; gap: 8px; align-items: center; }
+#stop #stopButtons button, #stop #stopRight button.pick, #stop #stopLeft .pick {
+  min-height: 44px; padding: 0 16px; border-radius: 22px; border: 2px solid var(--wb-ink); background: #fff; color: var(--wb-ink);
+  font-family: var(--maru); font-size: 14px; font-weight: 700; margin: 2px;
+}
+#stop #stopButtons button { background: var(--wb-ink); color: #fff; }
+#stop #stopButtons button.sub { background: #fff; color: var(--wb-ink); }
+#stop #stopButtons button.go { background: var(--wb-red); border-color: var(--wb-red); color: #fff; margin-left: auto; order: 9; }
+#stop #stopRight button.pick.on, #stop #stopLeft .pick.on { background: var(--wb-ink); color: #fff; }
+#stop .trow { padding: 4px 0; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.2); }
+#stop .trow .label, #stop .brow .label { width: 5em; font-family: var(--hand); font-size: 15px; opacity: 1; }
+#stop .prow.sel { background: var(--wb-hl); opacity: 1; }
+#stopHead .hs small { font-size: 13px; font-weight: 700; color: var(--wb-sub); }

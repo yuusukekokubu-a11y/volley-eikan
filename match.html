@@ -6,6 +6,10 @@
     <title>試合（試作）</title>
     <link rel="stylesheet" href="/src/view/style.css" />
     <link rel="stylesheet" href="/src/view/parts/parts.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yomogi&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" />
+    <link rel="stylesheet" href="/src/view/bench.css" />
   </head>
   <body>
     <div id="app">
@@ -24,12 +28,17 @@
         <button id="btnMode">フル</button>
         <button id="btnGender">男子</button>
       </div>
+      <!-- 停止画面：ベンチで監督が持つ小さな作戦ボード（周りに体育館の床が少し見える） -->
       <div id="stop" class="hidden">
-        <div id="stopMain">
-          <div id="stopLeft"></div>
-          <div id="stopRight"></div>
+        <div class="bench-board">
+          <div class="smudge" aria-hidden="true"><i class="erase e1"></i><i class="streak s1"></i></div>
+          <div id="stopHead"></div>
+          <div id="stopMain">
+            <div id="stopLeft"></div>
+            <div id="stopRight"></div>
+          </div>
+          <div id="stopButtons"></div>
         </div>
-        <div id="stopButtons"></div>
       </div>
       <div id="portrait">横向きにしてください</div>
     </div>
