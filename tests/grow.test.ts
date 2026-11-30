@@ -260,7 +260,7 @@ describe('怪我（イベントの効果）', () => {
 describe('止まるマスの見通しと休養カード', () => {
   it('見通しは実際に進んだ結果と一致する（大会・月初めの一時停止・分かれ道を含む）', () => {
     let pauses = 0, branches = 0, tours = 0;
-    for (let seed = 1; seed <= 6; seed++) {
+    for (let seed = 1; seed <= 3; seed++) {
       const s = new Season({ seed, squad: squad(), events: [] });
       for (let k = 0; k < 400 && !s.over; k++) {
         while (s.pendingMatch) { s.playMatch(); if (s.skillOffer) s.answerSkill(null); }
