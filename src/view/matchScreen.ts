@@ -186,7 +186,7 @@ function scoreHtml(a: number, b: number): string {
   return `${teamName('A')} <b>${a}</b> - <b>${b}</b> ${teamName('B')}`;
 }
 
-/** 試合中の表示：得点・チーム名・サーブ権、下の段に第何セット・セットの数・タイムアウトの残り（自チーム） */
+/** 試合中の表示：得点・チーム名・サーブ権、下の段に第何セット・セットの数・タイムアウトの残り（両チーム） */
 function updateHud() {
   $('sa').textContent = String(shownScore.A);
   $('sb').textContent = String(shownScore.B);
@@ -197,7 +197,8 @@ function updateHud() {
   const setPart = game ? `第${game.setNumber}セット` : match.phase === 'over' ? '試合終了' : '';
   $('setInfo').textContent = `${setPart}　セット ${match.setsWon.A}-${match.setsWon.B}`;
   const dots = (n: number) => '●'.repeat(n) + '○'.repeat(Math.max(0, MATCH.timeouts - n));
-  $('toInfo').textContent = game ? `タイムアウト ${dots(game.timeoutsLeft.A)}` : '';
+  // タイムアウトの残り（両チーム。チームの色の丸）
+  $('toInfo').innerHTML = game ? `タイムアウト <span class="toA">${dots(game.timeoutsLeft.A)}</span> <span class="toB">${dots(game.timeoutsLeft.B)}</span>` : '';
   $('btnMode').textContent = mode === 'full' ? 'フル' : '結果のみ';
 }
 

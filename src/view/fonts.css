@@ -1,0 +1,13 @@
+/*
+ * フォントはゲームの中に入れる（通信が切れていても同じ見た目で遊べるように）。
+ * 手書き風（Yomogi）と、数字や能力など読みやすさが大事なところの丸文字（Zen Maru Gothic 500・700・900）。
+ * 日本語は1つのファイルにまとまった形を使い、最初に開いた時にまとめて端末に保存する（sw.js）
+ */
+@import '@fontsource/yomogi/japanese-400.css';
+@import '@fontsource/yomogi/latin-400.css';
+@import '@fontsource/zen-maru-gothic/japanese-500.css';
+@import '@fontsource/zen-maru-gothic/japanese-700.css';
+@import '@fontsource/zen-maru-gothic/japanese-900.css';
+@import '@fontsource/zen-maru-gothic/latin-500.css';
+@import '@fontsource/zen-maru-gothic/latin-700.css';
+@import '@fontsource/zen-maru-gothic/latin-900.css';

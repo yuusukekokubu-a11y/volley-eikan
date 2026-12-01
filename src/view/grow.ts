@@ -13,6 +13,7 @@ import { clearSave, exportSave, importSave, loadFrom, saveTo, type Store } from 
 import { enroll } from '../grow/roster';
 import { leadManager, type LandingPreview, type MatchOpponent, type StepResult } from '../grow/season';
 import { openPregame } from './pregame';
+import { enterFullscreen, registerServiceWorker } from './app';
 import { playEmbedded } from './matchScreen';
 import { bracketSvg, BLOCK_NAMES, ownBlock, type BracketTab } from './bracket';
 import type { Tournament } from '../grow/tournament';
@@ -751,10 +752,12 @@ function openTitle() {
     ${saved ? `<div class="subt">セーブ：${season.year}年目 ${season.date.month}月${season.date.day}日</div>` : ''}
     <div class="btns">${saved ? '<button id="tCont" class="pill red">続きから</button>' : ''}<button id="tNew" class="pill${saved ? ' ghost' : ' red'}">最初から</button></div></div>`;
   t.classList.remove('hidden');
-  if (saved) ($('tCont') as HTMLButtonElement).onclick = () => { t.classList.add('hidden'); log.push(`続きから（${season.year}年目 ${season.date.month}月${season.date.day}日）`); render(); nextModal(); };
+  if (saved) ($('tCont') as HTMLButtonElement).onclick = () => { enterFullscreen(); t.classList.add('hidden'); log.push(`続きから（${season.year}年目 ${season.date.month}月${season.date.day}日）`); render(); nextModal(); };
   ($('tNew') as HTMLButtonElement).onclick = () => {
+    enterFullscreen();
     if (saved) { startOver(); return; }
     openNewGame();
   };
 }
 openTitle();
+registerServiceWorker();

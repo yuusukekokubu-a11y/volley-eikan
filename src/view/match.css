@@ -47,3 +47,4 @@
 .ms .trow, .ms .brow { display: flex; align-items: center; flex-wrap: wrap; margin: 1px 0; }
 .ms .grow1 { flex: 1 1 auto; }
 .ms .hidden { display: none !important; }
+.ms .toA { color: var(--ms-red); } .ms .toB { color: var(--ms-blue); }

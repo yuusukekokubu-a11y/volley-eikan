@@ -3,11 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <!-- ホーム画面に追加すると、全画面・横向きで開く（PWA） -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="theme-color" content="#b9bec6" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <title>高校バレー監督ゲーム（試作）</title>
-    <!-- 手書き風（Yomogi）と、数字や能力など読みやすさが大事なところの丸文字（Zen Maru Gothic）。アプリにする時はフォントを同梱する -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yomogi&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" />
+    <link rel="stylesheet" href="/src/view/fonts.css" />
     <link rel="stylesheet" href="/src/view/parts/parts.css" />
     <link rel="stylesheet" href="/src/view/board.css" />
     <link rel="stylesheet" href="/src/view/match.css" />
