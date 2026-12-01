@@ -1,0 +1,6 @@
+/* 試合だけを確かめるページ（match.html）の土台 */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1d2733; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+#app { position: fixed; inset: 0; }
+#portrait { display: none; position: absolute; inset: 0; z-index: 99; align-items: center; justify-content: center; background: #1d2733; color: #fff; font-size: 20px; }
+@media (orientation: portrait) and (max-width: 700px) { #portrait { display: flex; } }

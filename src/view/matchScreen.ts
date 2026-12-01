@@ -1,4 +1,6 @@
-// 試合（3セットマッチ・5セットマッチ、試作）。試合の計算（Match / SetGame）で1ラリーずつ進め、記録を3Dで再生する。
+// 試合の画面（3セットマッチ・5セットマッチ）。試合の計算（Match / SetGame）で1ラリーずつ進め、記録を3Dで再生する。
+// ゲーム本体（index.html）の中の画面として使い（playEmbedded）、試合だけを確かめるページ（match.html）でも使う（startStandalone）。
+// 画面の部品（#view・#hud・#controls・#stop）は、読み込む側のページに置く。
 // 試合の前とセットの間に止まり、先発メンバーと並び・方針を変える仮の画面を出す。
 // セットの中で止まる場面では、仮の停止画面（タイムアウト・選手交代・試合に戻る）を出す。
 // 画面の見た目は第4段階（デザイン）で作り込む。
@@ -14,6 +16,7 @@ import { PLAYBACK_RATE, rowsThatFit, TACTIC_NAME, TACTIC_OPTS } from './common';
 import { Playback, pointText } from './playback';
 import { bindRows, playerRowHtml, ROLE_SHORT, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { Render3D } from './render3d';
+import type { MatchOutcome } from '../grow/matchplay';
 
 const SPEEDS = [1, 2, 4];
 const TEAM_NAME: Record<TeamId, string> = { A: '赤', B: '青' };
@@ -23,8 +26,11 @@ type ShowMode = 'full' | 'result';
 let managerSkills = ['geki', 'tatenaoshi', 'shoubukan'];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const r3 = new Render3D($('view').querySelector('canvas')!, 'male');
+/** 3D の描画（画面を初めて使う時に作る） */
+let r3!: Render3D;
 const params = new URLSearchParams(location.search);
+/** 選手の詳細を重ねる入れ物（試合の画面の一番外） */
+const root = () => (document.querySelector('.ms') as HTMLElement) ?? $('app');
 
 let gender: Gender = params.get('gender') === 'female' ? 'female' : 'male';
 let mode: ShowMode = params.get('mode') === 'result' ? 'result' : 'full';
@@ -38,15 +44,18 @@ let game: SetGame | null = null;
 let pb: Playback | null = null;
 let t = 0;
 let shownScore: Record<TeamId, number> = { A: 0, B: 0 };
+/** 画面に見せているサーブ権（得点を見せる時に次のサーブ権へ） */
+let shownServing: TeamId | null = null;
 /** 画面に見せているコートの向き。最終セットの8点のコートチェンジは、そのラリーの再生が終わってから反映する */
 let viewSwapped = false;
 let stopAfter: StopInfo | null = null;
 /**
- * 育成から開いた時（?embed=1）：親の画面から試合の設定（MatchOptions）を受け取って試合をし、終わったら結果を親へ返す。
- * 試合の形・男女・監督特能は親の設定のまま（変えられない）
+ * 育成から開いた時：育成の試合前の画面で決めた設定（MatchOptions）で試合をし、終わったら結果を返す。
+ * 試合の形・男女・監督特能は育成の設定のまま（変えられない）
  */
-const embed = params.get('embed') === '1';
+let embed = false;
 let embedOptions: MatchOptions | null = null;
+let onEmbedDone: ((o: MatchOutcome) => void) | null = null;
 /** 第1セットの始まりのコート上の選手とリベロ（試合の経験の「スタメン」） */
 let starters: string[] = [];
 let stopped = false;
@@ -76,6 +85,7 @@ function beginSet() {
     starters = [...a.rotation.map(s => s.player.id), ...(a.libero ? [a.libero.id] : [])];
   }
   game = match.startSet();
+  shownServing = game.serving;
   closePanel();
   shownScore = { A: 0, B: 0 };
   viewSwapped = match.swapped;
@@ -107,6 +117,7 @@ function advance() {
     let stop: StopInfo | null = null;
     while (!game.over && !stop) ({ rec: last, stop } = game.next());
     shownScore = { ...game.score };
+    shownServing = game.serving;
     viewSwapped = match.swapped;
     pb = null;
     collectNotices();
@@ -117,6 +128,7 @@ function advance() {
     return;
   }
   const before = { ...game.score };
+  shownServing = game.serving;
   const { rec, stop } = game.next();
   shownScore = before;
   pb = new Playback(rec);
@@ -132,19 +144,15 @@ function advance() {
 /** 直前のラリーの後に起きた出来事の一言（相手の交代・ピンチサーバー、ピンチサーバーが戻った） */
 let lastNotices: string[] = [];
 function collectNotices() {
-  lastNotices = (game?.notices ?? []).map(n => `${TEAM_NAME[n.team]}：${n.text}`);
+  lastNotices = (game?.notices ?? []).map(n => `${teamName(n.team)}：${n.text}`);
 }
 function pointMessage(rec: RallyRecord): string {
-  return [pointText(rec, x => TEAM_NAME[x]), ...lastNotices].join('　／　');
+  return [pointText(rec, x => teamName(x)), ...lastNotices].join('　／　');
 }
 
 function showMessage(text: string) {
   $('msg').textContent = text;
   $('msg').classList.add('show');
-}
-
-function setsText(): string {
-  return `セット ${teamName('A')}${match.setsWon.A}-${match.setsWon.B}${teamName('B')}`;
 }
 
 /** チームの呼び名：育成から開いた時は学校の名前、試合だけの確認では赤・青 */
@@ -178,14 +186,18 @@ function scoreHtml(a: number, b: number): string {
   return `${teamName('A')} <b>${a}</b> - <b>${b}</b> ${teamName('B')}`;
 }
 
+/** 試合中の表示：得点・チーム名・サーブ権、下の段に第何セット・セットの数・タイムアウトの残り（自チーム） */
 function updateHud() {
   $('sa').textContent = String(shownScore.A);
   $('sb').textContent = String(shownScore.B);
-  const setPart = game ? `第${game.setNumber}セット（${game.target}点）` : match.phase === 'over' ? '試合終了' : '試合前・セット間';
-  $('setInfo').textContent = `${setPart}　${setsText()}（${match.bestOf}セットマッチ）`;
-  const dots = (n: number) => '●'.repeat(n) + '○'.repeat(Math.max(0, 2 - n));
-  $('toA').textContent = game ? `赤 TO ${dots(game.timeoutsLeft.A)}` : '';
-  $('toB').textContent = '';
+  $('nameA').textContent = teamName('A');
+  $('nameB').textContent = teamName('B');
+  $('svA').classList.toggle('on', !!game && shownServing === 'A');
+  $('svB').classList.toggle('on', !!game && shownServing === 'B');
+  const setPart = game ? `第${game.setNumber}セット` : match.phase === 'over' ? '試合終了' : '';
+  $('setInfo').textContent = `${setPart}　セット ${match.setsWon.A}-${match.setsWon.B}`;
+  const dots = (n: number) => '●'.repeat(n) + '○'.repeat(Math.max(0, MATCH.timeouts - n));
+  $('toInfo').textContent = game ? `タイムアウト ${dots(game.timeoutsLeft.A)}` : '';
   $('btnMode').textContent = mode === 'full' ? 'フル' : '結果のみ';
 }
 
@@ -240,7 +252,7 @@ function rosterParts(team: TeamState, bench: Player[], fatigue: Record<string, n
 /** 一覧を入れて、行を押すと詳細を出すようにする */
 function mountRoster(el: HTMLElement, r: ReturnType<typeof rosterParts>, extra = '') {
   el.insertAdjacentHTML('beforeend', r.html + extra);
-  bindRows(el, id => { const it = r.find(id); if (it) showPlayerDetail($('app'), it[0], it[1]); });
+  bindRows(el, id => { const it = r.find(id); if (it) showPlayerDetail(root(), it[0], it[1]); });
 }
 
 /** 「次へ」のボタン（一覧が2ページ以上の時） */
@@ -366,7 +378,7 @@ function renderLineup() {
     bindRows($('stopRight'), id => {
       if (pick && benchIds.has(id)) { tapLineup({ kind: 'bench', id }); return; }
       const it = parts.find(id);
-      if (it) showPlayerDetail($('app'), it[0], it[1]);
+      if (it) showPlayerDetail(root(), it[0], it[1]);
     });
   }
   for (const b of Array.from($('stopHead').querySelectorAll<HTMLButtonElement>('button[data-rtab]'))) {
@@ -449,10 +461,12 @@ function openMatchOver() {
   if (embed) {
     // 育成へ戻る：結果を親へ返す
     box.append(btn('育成に戻る', () => {
-      window.parent.postMessage({
-        type: 'matchResult',
-        outcome: { win: match.winner === 'A', sets: match.results.map(r => ({ own: r.A, opp: r.B })), lines: match.lines, starters },
-      }, '*');
+      const done = onEmbedDone;
+      onEmbedDone = null;
+      closePanel();
+      game = null;
+      pb = null;
+      done?.({ win: match.winner === 'A', sets: match.results.map(r => ({ own: r.A, opp: r.B })), lines: match.lines, starters });
     }, false, 'go'), modeButton(openMatchOver));
     return;
   }
@@ -625,6 +639,7 @@ function tick(now: number) {
     if (fr.point && !counted) {
       counted = true;
       shownScore = { ...game.score };
+      shownServing = game.serving;
       showMessage(pointMessage(pb.rec));
       updateHud();
     }
@@ -643,44 +658,60 @@ function tick(now: number) {
   requestAnimationFrame(tick);
 }
 
-$('btnPlay').onclick = () => {
-  playing = !playing;
-  $('btnPlay').textContent = playing ? '❚❚' : '▶';
-};
-$('btnSpeed').onclick = () => {
-  speedIdx = (speedIdx + 1) % SPEEDS.length;
-  $('btnSpeed').textContent = `${SPEEDS[speedIdx]}倍`;
-};
+/** 画面の部品にボタンの動きをつけ、3D の描画を作る（1回だけ） */
+let inited = false;
+function init() {
+  if (inited) return;
+  inited = true;
+  r3 = new Render3D($('view').querySelector('canvas')!, 'male');
+  $('btnPlay').onclick = () => {
+    playing = !playing;
+    $('btnPlay').textContent = playing ? '❚❚' : '▶';
+  };
+  $('btnSpeed').onclick = () => {
+    speedIdx = (speedIdx + 1) % SPEEDS.length;
+    $('btnSpeed').textContent = `${SPEEDS[speedIdx]}倍`;
+  };
+  $('btnMode').onclick = toggleMode;
+  $('btnGender').onclick = () => {
+    gender = gender === 'male' ? 'female' : 'male';
+    $('btnGender').textContent = gender === 'male' ? '男子' : '女子';
+    closePanel();
+    newMatch();
+  };
+  $('btnGender').textContent = gender === 'male' ? '男子' : '女子';
+  window.addEventListener('resize', layout);
+  layout();
+  requestAnimationFrame(tick);
+}
+
 function toggleMode() {
   mode = mode === 'full' ? 'result' : 'full';
   updateHud();
 }
-$('btnMode').onclick = toggleMode;
-$('btnGender').onclick = () => {
-  gender = gender === 'male' ? 'female' : 'male';
-  $('btnGender').textContent = gender === 'male' ? '男子' : '女子';
-  closePanel();
-  newMatch();
-};
-$('btnGender').textContent = gender === 'male' ? '男子' : '女子';
-window.addEventListener('resize', layout);
 
-layout();
-if (embed) {
-  // 試合の形・男女の切り替えと、試作用の監督特能はなし（育成の設定のまま）
-  managerSkills = [];
+/** 試合だけを確かめるページ（match.html）：試合の形・男女・試作用の監督特能を選べる */
+export function startStandalone() {
+  init();
+  newMatch();
+}
+
+/**
+ * 育成の中で試合を見る：決めた設定で、すぐに第1セットから始める（試合前の設定は育成の試合前の画面で済ませている）。
+ * 終わって「育成に戻る」を押すと onDone に結果を渡す
+ */
+export function playEmbedded(options: MatchOptions, onDone: (o: MatchOutcome) => void) {
+  embed = true;
+  init();
   $('btnGender').style.display = 'none';
-  window.addEventListener('message', ev => {
-    if (ev.source !== window.parent || ev.data?.type !== 'matchSetup') return;
-    embedOptions = ev.data.options as MatchOptions;
-    // 監督特能は育成で持っているもの
-    managerSkills = embedOptions.managerSkills ?? [];
-    gender = embedOptions.gender;
-    bestOf = embedOptions.bestOf;
-    newMatch();
-    // 試合前の設定は育成の試合前の画面で済ませているので、すぐに第1セットへ
-    beginSet();
-  });
-  window.parent.postMessage({ type: 'matchReady' }, '*');
-} else newMatch();
-requestAnimationFrame(tick);
+  embedOptions = options;
+  onEmbedDone = onDone;
+  managerSkills = options.managerSkills ?? [];
+  gender = options.gender;
+  bestOf = options.bestOf;
+  playing = true;
+  $('btnPlay').textContent = '❚❚';
+  layout();
+  newMatch();
+  beginSet();
+}

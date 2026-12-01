@@ -12,8 +12,8 @@ import { Career } from '../grow/career';
 import { clearSave, exportSave, importSave, loadFrom, saveTo, type Store } from '../grow/save';
 import { enroll } from '../grow/roster';
 import { leadManager, type LandingPreview, type MatchOpponent, type StepResult } from '../grow/season';
-import type { MatchOutcome } from '../grow/matchplay';
 import { openPregame } from './pregame';
+import { playEmbedded } from './matchScreen';
 import { bracketSvg, BLOCK_NAMES, ownBlock, type BracketTab } from './bracket';
 import type { Tournament } from '../grow/tournament';
 import { rankName, rankOf } from '../grow/reputation';
@@ -547,24 +547,14 @@ function openMatch() {
   });
 }
 
-/** 試合を見る：試合の画面（match.html）を重ねて開き、終わったら結果を受け取る（試合の3画面を作り込む時に、ページの中の画面にする） */
+/** 試合を見る：試合の画面を重ねて開き、終わったら結果を受け取る */
 function watchMatch(reg: string[]) {
   const setup = season.matchSetup(reg);
-  const box = $('matchFrame');
-  box.innerHTML = '<iframe src="match.html?embed=1"></iframe>';
-  box.classList.remove('hidden');
-  const frame = box.querySelector('iframe')!;
-  const onMsg = (ev: MessageEvent) => {
-    if (ev.source !== frame.contentWindow) return;
-    if (ev.data?.type === 'matchReady') frame.contentWindow!.postMessage({ type: 'matchSetup', options: setup.options }, '*');
-    if (ev.data?.type === 'matchResult') {
-      window.removeEventListener('message', onMsg);
-      box.classList.add('hidden');
-      box.innerHTML = '';
-      afterMatch(season.finishMatch(ev.data.outcome as MatchOutcome, setup.registered));
-    }
-  };
-  window.addEventListener('message', onMsg);
+  $('matchScreen').classList.remove('hidden');
+  playEmbedded(setup.options, outcome => {
+    $('matchScreen').classList.add('hidden');
+    afterMatch(season.finishMatch(outcome, setup.registered));
+  });
 }
 
 /** 試合の後：結果を見せ、続けて試合があれば（本戦）次の試合前へ */

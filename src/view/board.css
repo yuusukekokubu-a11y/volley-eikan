@@ -184,8 +184,7 @@ button:disabled { cursor: default; }
 .title .btns .pill { min-height: 52px; padding: 0 28px; font-size: 17px; }
 
 /* 試合を見る（育成の上に重ねる。試合の3画面を作り込む時に、ページの中の画面にする） */
-#matchFrame { position: absolute; inset: 0; z-index: 50; background: #000; }
-#matchFrame iframe { width: 100%; height: 100%; border: 0; }
+#matchScreen { z-index: 50; }
 
 #portrait { display: none; position: absolute; inset: 0; z-index: 99; align-items: center; justify-content: center; background: var(--wb-frame); font-size: 20px; }
 @media (orientation: portrait) and (max-width: 700px) { #portrait { display: flex; } }

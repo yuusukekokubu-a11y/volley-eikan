@@ -1,0 +1,49 @@
+/*
+ * 試合の画面（.ms の中だけ）。試合中はすっきりさせ、コートが主役（spec.md「試合まわりの見た目」）。
+ * 表示は最小限で飾りなし：左上に得点、右上に再生のボタン、得点の時だけ下の真ん中に一言。
+ * 停止画面（#stop）の見た目は bench.css
+ */
+.ms {
+  --ms-panel: rgba(12, 18, 26, 0.62); --ms-text: #f4f6f8; --ms-red: #ff6b6b; --ms-blue: #6ea8ff;
+  position: absolute; inset: 0; overflow: hidden; background: #1d2733; color: var(--ms-text);
+  font-family: 'Zen Maru Gothic', system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+}
+.ms #view { position: absolute; inset: 0; overflow: hidden; }
+.ms #view canvas { display: block; }
+
+/* 得点：チームの色の印・名前・得点。下の段に小さくセットとタイムアウト */
+.ms #hud { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: flex-start; justify-content: space-between; padding: 6px 8px; pointer-events: none; }
+.ms #score { background: var(--ms-panel); border-radius: 8px; padding: 3px 10px 4px; white-space: nowrap; }
+.ms .srow1 { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
+.ms .srow1 b { font-size: 22px; font-weight: 900; min-width: 1.2em; text-align: center; }
+.ms .srow1 .dash { opacity: 0.6; }
+.ms .tm { display: inline-flex; align-items: center; gap: 5px; }
+.ms .tm i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.ms .tm.a i { background: var(--ms-red); } .ms .tm.b i { background: var(--ms-blue); }
+/* サーブ権：ボールの印 */
+.ms .tm .sv { width: 8px; height: 8px; border-radius: 50%; background: #f4d35e; box-shadow: 0 0 0 2px rgba(244, 211, 94, 0.3); visibility: hidden; }
+.ms .tm .sv.on { visibility: visible; }
+.ms .srow2 { font-size: 11px; opacity: 0.8; display: flex; gap: 10px; }
+.ms #msg {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: 70%; background: var(--ms-panel); border-radius: 8px;
+  padding: 6px 12px; font-size: 13px; text-align: center; opacity: 0; transition: opacity 0.2s;
+}
+.ms #msg.show { opacity: 1; }
+.ms #controls { position: absolute; right: 8px; top: 6px; display: flex; gap: 6px; }
+.ms #controls button {
+  min-width: 48px; height: 44px; padding: 0 10px; border: 0; border-radius: 10px;
+  background: var(--ms-panel); color: var(--ms-text); font-family: inherit; font-size: 14px; font-weight: 700;
+}
+.ms #controls button:active { background: rgba(80, 100, 130, 0.9); }
+
+/* 停止画面の入れ物（見た目は bench.css） */
+.ms #stop { position: absolute; inset: 0; display: flex; flex-direction: column; z-index: 5; }
+.ms #stop.hidden { display: none; }
+.ms #stopMain { flex: 1; display: flex; }
+.ms #stopLeft { display: flex; flex-direction: column; }
+.ms #stopRight { flex: 1; }
+.ms #stopButtons { display: flex; flex-wrap: wrap; }
+.ms .picklist { display: flex; flex-wrap: wrap; }
+.ms .trow, .ms .brow { display: flex; align-items: center; flex-wrap: wrap; margin: 1px 0; }
+.ms .grow1 { flex: 1 1 auto; }
+.ms .hidden { display: none !important; }

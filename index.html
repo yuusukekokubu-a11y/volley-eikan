@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yomogi&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" />
     <link rel="stylesheet" href="/src/view/parts/parts.css" />
     <link rel="stylesheet" href="/src/view/board.css" />
+    <link rel="stylesheet" href="/src/view/match.css" />
+    <link rel="stylesheet" href="/src/view/bench.css" />
   </head>
   <body>
     <div id="app">
@@ -80,7 +82,35 @@
       <!-- 動きの間だけ出す（押すと最後まで飛ばす） -->
       <div id="skipLayer" class="hidden"></div>
       <div id="modal" class="hidden"><div id="modalBox"></div></div>
-      <div id="matchFrame" class="hidden"></div>
+      <!-- 試合の画面（試合を見る時に重ねる） -->
+      <div id="matchScreen" class="ms hidden">
+        <div id="view"><canvas></canvas></div>
+        <div id="hud">
+          <div id="score">
+            <div class="srow1"><span class="tm a"><i></i><span id="nameA">赤</span><span id="svA" class="sv"></span></span><b id="sa">0</b><span class="dash">-</span><b id="sb">0</b><span class="tm b"><span id="svB" class="sv"></span><span id="nameB">青</span><i></i></span></div>
+            <div class="srow2"><span id="setInfo"></span><span id="toInfo"></span></div>
+          </div>
+          <div id="msg"></div>
+        </div>
+        <div id="controls">
+          <button id="btnPlay">❚❚</button>
+          <button id="btnSpeed">1倍</button>
+          <button id="btnMode">フル</button>
+          <button id="btnGender">男子</button>
+        </div>
+        <!-- 停止画面：ベンチで監督が持つ小さな作戦ボード（周りに体育館の床が少し見える） -->
+        <div id="stop" class="hidden">
+          <div class="bench-board">
+            <div class="smudge" aria-hidden="true"><i class="erase e1"></i><i class="streak s1"></i></div>
+            <div id="stopHead"></div>
+            <div id="stopMain">
+              <div id="stopLeft"></div>
+              <div id="stopRight"></div>
+            </div>
+            <div id="stopButtons"></div>
+          </div>
+        </div>
+      </div>
       <div id="portrait">横向きにしてください</div>
     </div>
     <script type="module" src="/src/view/grow.ts"></script>
