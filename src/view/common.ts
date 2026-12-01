@@ -76,9 +76,10 @@ export const SPEEDS = [1, 2, 4];
 export const HIGHLIGHT = {
   /** 見せ場でないラリーは、得点と一言だけをこの間（ミリ秒）で流す（速さの倍率で短くなる） */
   pointMs: 700,
-  /** セットの終盤：どちらかがこの点数以降（最終セットは finalFrom） */
+  /** セットの終盤：どちらかがこの点数以降（最終セットは finalFrom）で、点差が endgameGap 以内 */
   endgameFrom: 20,
   finalEndgameFrom: 10,
+  endgameGap: 3,
   /** 長いラリー：ボールがネットを越えた回数がこれ以上 */
-  longRallyCrossings: 4,
+  longRallyCrossings: 6,
 };

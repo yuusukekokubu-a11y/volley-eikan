@@ -32,12 +32,13 @@ describe('ハイライトの見せ場', () => {
     for (const r of list) {
       const hl = isHighlight(r.rec, r.before, r.final, r.stop);
       if (r.stop) expect(hl).toBe(true);
-      if (Math.max(r.before.A, r.before.B) >= (r.final ? HIGHLIGHT.finalEndgameFrom : HIGHLIGHT.endgameFrom)) expect(hl).toBe(true);
+      if (Math.max(r.before.A, r.before.B) >= (r.final ? HIGHLIGHT.finalEndgameFrom : HIGHLIGHT.endgameFrom)
+        && Math.abs(r.before.A - r.before.B) <= HIGHLIGHT.endgameGap) expect(hl).toBe(true);
       if (netCrossings(r.rec) >= HIGHLIGHT.longRallyCrossings) expect(hl).toBe(true);
     }
     const shown = list.filter(r => isHighlight(r.rec, r.before, r.final, r.stop)).length;
     // 全部でも、ほとんどなしでもない
-    expect(shown).toBeGreaterThan(list.length * 0.15);
-    expect(shown).toBeLessThan(list.length * 0.8);
+    expect(shown).toBeGreaterThan(list.length * 0.1);
+    expect(shown).toBeLessThan(list.length * 0.6);
   });
 });
