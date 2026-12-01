@@ -13,7 +13,7 @@ function serviceWorker(): Plugin {
     apply: 'build',
     generateBundle(_, bundle) {
       const files = Object.keys(bundle).filter(f => !f.endsWith('.woff') && !f.endsWith('.map') && /\.(js|css|woff2|png|svg|html)$/.test(f));
-      const precache = ['./', ...files.filter(f => f !== 'grow.html').map(f => `./${f}`), './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'];
+      const precache = ['./', ...files.filter(f => f !== 'grow.html' && f !== 'look.html').map(f => `./${f}`), './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'];
       const src = readFileSync('src/sw.js', 'utf8')
         .replace('const BUILD = __BUILD__', 'const BUILD = ' + JSON.stringify(new Date().toISOString()))
         .replace('const PRECACHE = __PRECACHE__', 'const PRECACHE = ' + JSON.stringify([...new Set(precache)]));
@@ -31,7 +31,7 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 1000,
     // ゲーム本体（index.html）、試合だけを試す画面（match.html）、動きの確認用（inspect.html）、共通部品の見本（parts.html）、
-    // 育成の画面の古い URL（grow.html。ゲーム本体へ移る）
-    rollupOptions: { input: { main: 'index.html', match: 'match.html', inspect: 'inspect.html', parts: 'parts.html', grow: 'grow.html' } },
+    // 選手の見た目の見本（look.html）、育成の画面の古い URL（grow.html。ゲーム本体へ移る）
+    rollupOptions: { input: { main: 'index.html', match: 'match.html', inspect: 'inspect.html', parts: 'parts.html', look: 'look.html', grow: 'grow.html' } },
   },
 });

@@ -189,7 +189,7 @@ export class Render3D {
   }
 
   private makeFigure(pl: PlayerFrame): Figure {
-    return new FigureB(pl);
+    return new FigureB(pl, this.gender);
   }
 
   private buildCourt() {

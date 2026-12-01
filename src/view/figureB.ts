@@ -5,9 +5,12 @@
 import * as THREE from 'three';
 import { TEAM_COLOR } from './common';
 import {
-  SKIN, handGoal, handSpread, makeShadow, numberSprite, placeShadow, smoothHip, trackHead, v3, type Figure,
+  handGoal, handSpread, makeShadow, numberSprite, placeShadow, smoothHip, trackHead, v3, type Figure,
 } from './figure';
 import type { MotionState } from './motion';
+import { lookOf, type Look } from '../sim/look';
+import type { Gender } from '../sim/types';
+import { BUILD_WIDTH, buildHead, decorateHand, decorateShoe, LOOK_COLORS, mat } from './lookParts';
 import type { Frame, PlayerFrame } from './playback';
 import { hipHeight } from './pose';
 
@@ -33,8 +36,6 @@ const EXAG = { crouch: 2.2, minHip: 0.3, stride: 1.7, lift: 1.8, bob: 0.07, hand
 /** 待っている間（棒立ちに見えないように）：足踏みで靴を上げる高さ、体の左右の揺れ・上下の弾み（人形の大きさに対する割合） */
 const IDLE = { stepLift: 0.035, sway: 0.025, bob: 0.012 };
 
-const HAIR = new THREE.MeshLambertMaterial({ color: '#4a2f22' });
-const EYE = new THREE.MeshBasicMaterial({ color: '#1b1b1b' });
 const SHOE = new THREE.MeshLambertMaterial({ color: '#f6f6f6' });
 
 function ellipsoid(r: readonly [number, number, number], mat: THREE.Material, seg = 18): THREE.Mesh {
@@ -56,7 +57,8 @@ export class FigureB implements Figure {
   private F: number;
   private hipY?: number;
 
-  constructor(pl: PlayerFrame) {
+  /** look を省くと選手の ID から決める（同じ選手はいつも同じ見た目） */
+  constructor(pl: PlayerFrame, gender: Gender = 'male', look: Look = lookOf({ id: pl.id })) {
     const F = (this.F = pl.height * SCALE);
     const s = (r: readonly [number, number, number]) => [r[0] * F, r[1] * F, r[2] * F] as const;
     const color = TEAM_COLOR[pl.team][pl.role === 'L' ? 'libero' : 'main'];
@@ -67,33 +69,30 @@ export class FigureB implements Figure {
     this.pitch.add(this.upper);
     const shortsM = ellipsoid(s(B.shortsR), shorts);
     shortsM.position.y = B.shortsY * F;
-    const body = ellipsoid(s(B.bodyR), shirt);
+    // 体格：体の横幅（前後と左右）を変える
+    const bw = BUILD_WIDTH[look.build] ?? 1;
+    const body = ellipsoid([B.bodyR[0] * F * bw, B.bodyR[1] * F, B.bodyR[2] * F * bw], shirt);
     body.position.y = B.bodyY * F;
     this.upper.add(shortsM, body);
 
-    // 頭：大きめの球。髪は後ろ寄りにかぶせ、前に点の目を2つ
+    // 頭：大きめの球に、髪型・目と眉・ヘアバンド・メガネ（lookParts.ts）
     const hr = B.headR * F;
-    const face = new THREE.Mesh(new THREE.SphereGeometry(hr, 20, 16), SKIN);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(hr * 1.05, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.42), HAIR);
-    hair.rotation.z = 0.35; // 前髪を上げて顔を見せる
-    const eyeGeo = new THREE.SphereGeometry(hr * 0.12, 10, 8);
-    for (const side of [1, -1]) {
-      const eye = new THREE.Mesh(eyeGeo, EYE);
-      eye.scale.set(0.6, 1.2, 1);
-      eye.position.set(hr * 0.9, hr * 0.08, side * hr * 0.33);
-      this.head.add(eye);
-    }
-    this.head.add(face, hair);
+    this.head.add(buildHead(look, gender, hr, color));
     this.head.position.set(0.01 * F, (B.bodyY + B.bodyR[1] + B.neckGap) * F + hr, 0);
     this.upper.add(this.head);
 
     const handGeo = new THREE.SphereGeometry(B.handR * F, 12, 10);
-    this.handN = new THREE.Mesh(handGeo, SKIN);
-    this.handF = new THREE.Mesh(handGeo, SKIN);
+    const skin = mat(LOOK_COLORS.skin[look.skin] ?? LOOK_COLORS.skin[1]);
+    this.handN = new THREE.Mesh(handGeo, skin);
+    this.handF = new THREE.Mesh(handGeo, skin);
+    decorateHand(this.handN, look, B.handR * F, color);
+    decorateHand(this.handF, look, B.handR * F, color);
     this.upper.add(this.handN, this.handF);
 
     this.shoeN = ellipsoid(s(B.shoe), SHOE, 12);
     this.shoeF = ellipsoid(s(B.shoe), SHOE, 12);
+    decorateShoe(this.shoeN, look, color);
+    decorateShoe(this.shoeF, look, color);
     this.pitch.add(this.shoeN, this.shoeF);
 
     const label = numberSprite(pl.number, color, 0.36 * (F / 1.6));
