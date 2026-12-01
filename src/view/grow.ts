@@ -127,20 +127,36 @@ function efficiencyNotes(): string[] {
 
 /** 新しく貼られたカード（次の描画で貼られる動きをつける） */
 const newCards = new Set<Card>();
-/** 動きを飛ばす（画面を押した） */
-let skipping = false;
+/** 動きの速さ：ふつうは1。画面を押している間と、連打している間だけ MOTION.fast */
+let pressing = false;
+let fastUntil = 0;
+const speed = () => (pressing || performance.now() < fastUntil ? MOTION.fast : 1);
+/** 画面の CSS の動き（カードの貼り替え・書き足し）にも同じ速さをかける */
+function syncCssSpeed() {
+  const k = speed();
+  for (const a of document.getAnimations()) if (a.playbackRate !== k) a.playbackRate = k;
+}
+/** ms（ふつうの速さでの長さ）だけ待つ。押している間は速く進む */
 const wait = (ms: number) => new Promise<void>(res => {
-  if (skipping) { res(); return; }
-  const t = setTimeout(res, ms);
-  skipWaiters.push(() => { clearTimeout(t); res(); });
+  let done = 0;
+  let last = performance.now();
+  const step = (now: number) => {
+    done += (now - last) * speed();
+    last = now;
+    syncCssSpeed();
+    if (done >= ms) res();
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 });
-let skipWaiters: (() => void)[] = [];
-$('skipLayer').onclick = () => {
-  skipping = true;
-  const w = skipWaiters;
-  skipWaiters = [];
-  for (const f of w) f();
-};
+// CSS の動きの長さも定数から
+document.documentElement.style.setProperty('--mo-card', `${MOTION.cardMs}ms`);
+document.documentElement.style.setProperty('--mo-write', `${MOTION.writeMs}ms`);
+const layer = $('skipLayer');
+layer.addEventListener('pointerdown', () => { pressing = true; syncCssSpeed(); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+  layer.addEventListener(ev, () => { if (pressing) fastUntil = performance.now() + MOTION.tapKeepMs; pressing = false; });
+}
 
 /** 数字が少しだけ動いて変わる（前に出していた数から今の数へ） */
 function tweenNumber(el: HTMLElement, to: number, fmt: (v: number) => string) {
@@ -149,10 +165,13 @@ function tweenNumber(el: HTMLElement, to: number, fmt: (v: number) => string) {
   const token = String(Math.random());
   el.dataset.tw = token;
   if (from === to) { el.textContent = fmt(to); return; }
-  const t0 = performance.now();
+  let done = 0;
+  let last = performance.now();
   const step = (now: number) => {
     if (el.dataset.tw !== token) return;
-    const k = Math.min(1, (now - t0) / MOTION.numberMs);
+    done += (now - last) * speed();
+    last = now;
+    const k = Math.min(1, done / MOTION.numberMs);
     const e = 1 - (1 - k) ** 3;
     el.textContent = fmt(k >= 1 ? to : from + (to - from) * e);
     if (k < 1) requestAnimationFrame(step);
@@ -172,7 +191,6 @@ async function act(fn: () => StepResult, usedCard?: number) {
   const oldHand = new Set(season.hand);
   const r = fn();
   for (const c of season.hand) if (!oldHand.has(c)) newCards.add(c);
-  skipping = false;
   $('skipLayer').classList.remove('hidden');
   // 使ったカードが外れる
   if (usedCard !== undefined) {
@@ -182,25 +200,22 @@ async function act(fn: () => StepResult, usedCard?: number) {
   const n = season.year === fromYear ? season.day - fromDay : 0;
   let start = fromDay;
   if (n > 0) {
-    for (let k = 1; k <= n && !skipping; k++) {
+    for (let k = 1; k <= n; k++) {
       // マグネットが先へ行きすぎたら、予定表を先へ送る
       start = fromDay + Math.max(0, k - 8);
       drawMoving(start, fromDay + k, k === n ? season.lane : fromLane);
       await wait(MOTION.dayMs);
     }
   } else if (usedCard !== undefined) await wait(MOTION.cardMs);
-  $('skipLayer').classList.add('hidden');
   // 予定表が詰まって、先の予定が書き足される
-  const shift = skipping ? 0 : season.day - start;
+  const shift = season.day - start;
   if (shift > 0 || newCards.size) {
     render();
     if (shift > 0) slideRoad(shift);
     // 書き足しと貼り替えが終わってから、イベントの紙を出す
-    $('skipLayer').classList.remove('hidden');
     await wait(MOTION.writeMs + 120);
-    $('skipLayer').classList.add('hidden');
   }
-  skipping = false;
+  $('skipLayer').classList.add('hidden');
   after(r);
 }
 

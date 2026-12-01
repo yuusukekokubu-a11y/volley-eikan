@@ -250,10 +250,10 @@ button:disabled { cursor: default; }
 /* ---------- 動き（進む・カードの貼り替え） ---------- */
 #skipLayer { position: absolute; inset: 0; z-index: 44; }
 .day.gone { opacity: 0.12; transition: opacity 0.12s; }
-.day.write { animation: dayWrite 0.3s ease-out both; }
+.day.write { animation: dayWrite var(--mo-write, 0.4s) ease-out both; }
 @keyframes dayWrite { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-.card.leave { transition: transform 0.26s ease-in, opacity 0.26s ease-in; transform: translateY(-46px) rotate(9deg) !important; opacity: 0; }
-.card.enter { animation: cardIn 0.32s ease-out both; }
+.card.leave { transition: transform var(--mo-card, 0.34s) ease-in, opacity var(--mo-card, 0.34s) ease-in; transform: translateY(-46px) rotate(9deg) !important; opacity: 0; }
+.card.enter { animation: cardIn var(--mo-card, 0.34s) ease-out both; }
 @keyframes cardIn { from { transform: translateY(-40px) rotate(-7deg) scale(1.06); opacity: 0; } }
-.card.enter .clip { animation: clipIn 0.32s 0.18s ease-out both; }
+.card.enter .clip { animation: clipIn var(--mo-card, 0.34s) calc(var(--mo-card, 0.34s) * 0.55) ease-out both; }
 @keyframes clipIn { from { transform: scale(1.8); opacity: 0; } }

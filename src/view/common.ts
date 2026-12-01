@@ -34,14 +34,20 @@ export const TACTIC_OPTS: { key: keyof Tactics; label: string; items: [string, s
 ];
 export const TACTIC_NAME: Record<string, string> = Object.fromEntries(TACTIC_OPTS.flatMap(o => o.items));
 
-/** 育成のメインの動きの長さ（ミリ秒）。待たされると感じない長さにする。画面を押せば最後まで飛ばせる */
+/**
+ * 育成のメインの動きの長さ（ミリ秒。ふつうの速さの時）。画面を押している間と、連打している間だけ fast 倍に速くなる
+ */
 export const MOTION = {
   /** 今いる日のマグネットが1日分滑る */
-  dayMs: 120,
+  dayMs: 190,
   /** 使ったカードが外れる・新しいカードが貼られる */
-  cardMs: 260,
+  cardMs: 340,
   /** 予定表が詰まり、先の予定が書き足される */
-  writeMs: 300,
+  writeMs: 420,
   /** お金・体力などの数字が変わる */
-  numberMs: 450,
+  numberMs: 600,
+  /** 押している間・連打している間の速さの倍率 */
+  fast: 4,
+  /** 指を離してから、この間に次に押せば連打として速いまま */
+  tapKeepMs: 350,
 };
