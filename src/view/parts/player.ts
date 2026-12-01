@@ -29,6 +29,8 @@ export interface RowContext {
   selected?: boolean;
   /** 薄く出す（控えなど） */
   dim?: boolean;
+  /** 顔のアイコンの画像（view/faceIcon.ts）。一覧の名前の前と、詳細に出す */
+  face?: string;
 }
 
 export const ROLE_NAME: Record<Role, string> = { S: 'セッター', OH: 'アウトサイド', MB: 'ミドル', OP: 'オポジット', L: 'リベロ' };
@@ -87,15 +89,15 @@ export function mainTraitsHtml(p: Player, max = 2): string {
 }
 
 /** 列（画面ごとに出し分ける） */
-type Col = 'where' | 'no' | 'name' | 'grade' | 'role' | 'height' | 'cond' | 'abilities' | 'energy' | 'practice' | 'traits' | 'tired';
+type Col = 'where' | 'no' | 'face' | 'name' | 'grade' | 'role' | 'height' | 'cond' | 'abilities' | 'energy' | 'practice' | 'traits' | 'tired';
 const COLS: Record<RowMode, Col[]> = {
-  pregame: ['where', 'no', 'name', 'role', 'height', 'cond', 'abilities', 'traits'],
-  stop: ['no', 'name', 'role', 'cond', 'traits', 'tired'],
-  opponent: ['no', 'name', 'role', 'height', 'abilities', 'traits'],
-  grow: ['no', 'name', 'grade', 'role', 'height', 'cond', 'abilities', 'energy', 'practice', 'traits'],
+  pregame: ['where', 'no', 'face', 'name', 'role', 'height', 'cond', 'abilities', 'traits'],
+  stop: ['no', 'face', 'name', 'role', 'cond', 'traits', 'tired'],
+  opponent: ['no', 'face', 'name', 'role', 'height', 'abilities', 'traits'],
+  grow: ['no', 'face', 'name', 'grade', 'role', 'height', 'cond', 'abilities', 'energy', 'practice', 'traits'],
 };
 const HEAD: Record<Col, string> = {
-  where: '区分', no: '番', name: '名前', grade: '年', role: 'ポジ', height: '身長', cond: '調子', abilities: '', energy: '体力', practice: '練習指示', traits: '主な特能', tired: '',
+  where: '区分', no: '番', face: '', name: '名前', grade: '年', role: 'ポジ', height: '身長', cond: '調子', abilities: '', energy: '体力', practice: '練習指示', traits: '主な特能', tired: '',
 };
 
 /** 見出しの行 */
@@ -112,6 +114,7 @@ export function playerRowHtml(p: Player, ctx: RowContext): string {
     switch (c) {
       case 'where': return `<span class="c-where">${ctx.where ?? ''}</span>`;
       case 'no': return `<span class="c-no">${p.number}</span>`;
+      case 'face': return `<span class="c-face">${ctx.face ? `<img src="${ctx.face}" alt="">` : ''}</span>`;
       case 'name': return `<span class="c-name">${p.name}${ctx.isNew ? '<small class="new">新</small>' : ''}</span>`;
       case 'grade': return `<span class="c-grade">${ctx.year !== undefined ? gradeOf(p, ctx.year) : ''}</span>`;
       case 'role': return `<span class="c-role">${ROLE_SHORT[role]}</span>`;
@@ -139,7 +142,7 @@ export function playerDetailHtml(p: Player, ctx: RowContext): string {
   const st = p.stats;
   const grow = ctx.mode === 'grow';
   return `<div class="pd">
-    <div class="pd-head"><b class="pd-no">${p.number}</b><b class="pd-name">${p.name}</b>
+    <div class="pd-head">${ctx.face ? `<img class="pd-face" src="${ctx.face}" alt="">` : ''}<b class="pd-no">${p.number}</b><b class="pd-name">${p.name}</b>
       <span>${ROLE_NAME[role]}</span>${ctx.year !== undefined ? `<span>${gradeOf(p, ctx.year)}年</span>` : ''}
       <span>${p.height}cm</span><span>${p.hand === 'left' ? '左利き' : '右利き'}</span>${conditionHtml(p.condition)}${p.retired ? '<span class="retired">引退</span>' : ''}</div>
     <div class="pd-cols"><div class="pd-col">

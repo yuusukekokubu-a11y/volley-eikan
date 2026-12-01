@@ -3,11 +3,12 @@
 // 形に版の番号を付け、古い版のセーブは migrate で今の形に直してから読む。
 
 import { Career, type CareerData } from './career';
+import { makeLook } from '../sim/look';
 import type { EventDef } from './events';
 import type { PracticeHook } from './season';
 
 /** セーブの形の版。形を変えたら上げ、MIGRATIONS に直し方を足す */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const SAVE_KEY = 'volley-eikan-save';
 
 export interface SaveFile {
@@ -28,6 +29,12 @@ export const MIGRATIONS: Record<number, (d: SaveFile) => SaveFile> = {
   2: d => {
     const old = (d.career as unknown as { staff: { manager: { name: string; enrollYear: number } | null } }).staff;
     return { ...d, version: 3, career: { ...d.career, staff: { managers: old?.manager ? [old.manager] : [] } } };
+  },
+  // 版3 → 4：選手の見た目（部品の名前）を残す。今いる部員は、最初の部品の一覧（版1）から一度だけ決める
+  3: d => {
+    const gender = d.career.gender ?? 'male';
+    for (const p of d.career.season.squad.players) if (!p.look) p.look = makeLook(p.id, gender, 1);
+    return { ...d, version: 4 };
   },
 };
 

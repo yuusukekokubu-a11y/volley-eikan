@@ -2,6 +2,7 @@
 // 県内の学校は育成全体（Career）で一度作り、毎年同じ学校を使う（強さは成績で少しずつ変わる）。
 // 本戦の相手（他県の代表）と練習試合の相手は、その都度作る。
 
+import { LOOK_VERSION, makeLook } from '../sim/look';
 import { SCHOOLS, SQUAD_LIMIT } from './constants';
 import { bestRole } from './roster';
 import { SURNAMES } from './names';
@@ -71,7 +72,8 @@ export function makeNationals(rng: Rng, n: number, used: Set<string>, ownPrefect
 }
 
 /** 学校の部員（登録の人数分）を作る。同じ seed なら同じ部員 */
-export function makeSchoolPlayers(school: { id: string; strength: number }, gender: Gender, seed: number, year: number): Player[] {
+/** lookVersion：見た目を決める部品の一覧の版（その年度の初めの版。部品を足しても、その年の見た目は変わらない） */
+export function makeSchoolPlayers(school: { id: string; strength: number }, gender: Gender, seed: number, year: number, lookVersion = LOOK_VERSION): Player[] {
   const rng = new Rng(seed);
   const roles: Role[] = ['S', 'OH', 'MB', 'OP', 'OH', 'MB', 'L', 'S', 'OH', 'MB', 'OH', 'L'];
   const out: Player[] = [];
@@ -79,6 +81,7 @@ export function makeSchoolPlayers(school: { id: string; strength: number }, gend
     // 控えほど少し弱い
     const avg = school.strength - (i >= 7 ? SCHOOLS.benchGap : 0);
     const p = makePlayer(rng, `${school.id}-${i + 1}`, i + 1, role, gender, avg);
+    p.look = makeLook(`${school.id}-${year}-${i + 1}`, gender, lookVersion);
     // 6能力の平均が avg（＋ばらつき）になるように全体をずらす（位置ごとの得意・不得意の形は残す）
     const target = avg + rng.normal() * SCHOOLS.playerSpread;
     const shift = target - KEYS.reduce((x, k) => x + p[k], 0) / KEYS.length;

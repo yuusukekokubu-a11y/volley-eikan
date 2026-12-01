@@ -23,6 +23,7 @@ import { fill, TEXTS, type Message } from './texts';
 import { addEfficiency, applyPractice, dailyCondition, EQUIPMENT, gymLevel } from './practice';
 import { TRAINING_TEXT } from './panelEvents';
 import { bestRole, enroll, graduate, measure, type Graduate } from './roster';
+import { LOOK_VERSION } from '../sim/look';
 import { buildLineup, DEFAULT_TACTICS, type Lineup, type MatchPlan } from './lineup';
 import { EVENTS, pickEvent, pickSome, resolveEvent, type EventDef, type EventWorld, type PendingEvent } from './events';
 
@@ -220,6 +221,7 @@ export interface SeasonData {
   cardEff?: Record<string, number> | null;
   matchPlan?: MatchPlan;
   regLock?: { tournamentId: string; ids: string[] } | null;
+  lookVersion?: number;
 }
 
 interface SavedEvent {
@@ -282,6 +284,8 @@ export class Season {
   matchPlan: MatchPlan = { lineup: null, tactics: { ...DEFAULT_TACTICS } };
   /** 大会の登録（1試合目の後は、その大会の間は変えられない） */
   regLock: { tournamentId: string; ids: string[] } | null = null;
+  /** 相手校の選手の見た目を決める部品の一覧の版（年度の初めの版。部品を足しても、その年の見た目は変わらない） */
+  lookVersion = LOOK_VERSION;
   private readonly effOf = (p: Player): number => this.cardEff?.[p.id] ?? 1;
   /** 合宿の最後の日を過ぎた（その日の練習の後に、終わりの台詞を出す） */
   private campEnding = false;
@@ -773,7 +777,7 @@ export class Season {
   /** 学校の部員と並び（その学校・年度で同じ部員） */
   private schoolTeam(e: { id: string; name: string; strength: number }, key: string) {
     const seed = hashSeed(`${e.id}-${this.year}-${this.seed}`);
-    const players = makeSchoolPlayers(e, this.gender, seed, this.year);
+    const players = makeSchoolPlayers(e, this.gender, seed, this.year, this.lookVersion);
     return autoLineup(players, e.name, randomTactics(new Rng(hashSeed(key))));
   }
 
@@ -1157,7 +1161,7 @@ export class Season {
       practiceOpen: this.practiceOpen, outbox: this.outbox, campEnding: this.campEnding, tournaments: tours,
       qualified: this.qualified, tournamentDay: this.tournamentDay, pendingMatch: this.pendingMatch, repGained: this.repGained,
       skillOffer: this.skillOffer, scheduledMatch: this.scheduledMatch, matchChoices: this.matchChoices, matchInvite: this.matchInvite,
-      cardEff: this.cardEff, matchPlan: this.matchPlan, regLock: this.regLock,
+      cardEff: this.cardEff, matchPlan: this.matchPlan, regLock: this.regLock, lookVersion: this.lookVersion,
     };
   }
 
@@ -1185,7 +1189,7 @@ export class Season {
       practiceOpen: d.practiceOpen, outbox: d.outbox, campEnding: d.campEnding, tournaments,
       qualified: d.qualified, tournamentDay: d.tournamentDay, pendingMatch: d.pendingMatch, repGained: d.repGained,
       skillOffer: d.skillOffer, scheduledMatch: d.scheduledMatch, matchChoices: d.matchChoices, matchInvite: d.matchInvite,
-      cardEff: d.cardEff ?? null, matchPlan: d.matchPlan ?? { lineup: null, tactics: { ...DEFAULT_TACTICS } }, regLock: d.regLock ?? null, effOf: (p: Player) => s.cardEff?.[p.id] ?? 1,
+      cardEff: d.cardEff ?? null, matchPlan: d.matchPlan ?? { lineup: null, tactics: { ...DEFAULT_TACTICS } }, regLock: d.regLock ?? null, lookVersion: d.lookVersion ?? 1, effOf: (p: Player) => s.cardEff?.[p.id] ?? 1,
       schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs, school: links.school, staff: links.staff,
     });
     return s;

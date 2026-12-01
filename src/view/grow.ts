@@ -2,6 +2,7 @@
 // 手札から進行カードを選んで進む（1回目で選ぶと止まるマスが光り、2回目で進む）。止まったマスのパネル・イベントの結果を出す。
 // 部員の一覧は「部員」で全画面に切り替える。買い物・方針・大会・卒業生・セーブ・最初からは「メニュー」に。
 
+import { playerFace } from './faceIcon';
 import { FIXED_EVENTS, MONEY } from '../grow/constants';
 import { EQUIPMENT } from '../grow/practice';
 import { abilityRank, MOTION, nextHtml, rowsThatFit } from './common';
@@ -325,7 +326,7 @@ function render() {
   $('squadBtn').classList.toggle('red', season.practiceOpen && !season.over);
   // 選手の一覧（共通部品の行）：押すと詳細。練習指示のボタンは月初めなどだけ押せる
   const ctxOf = (p: Player): RowContext => ({
-    mode: 'grow', year: season.year, isNew: season.newcomers.includes(p), practiceButton: season.practiceOpen && !p.retired,
+    mode: 'grow', year: season.year, isNew: season.newcomers.includes(p), face: playerFace(p, season.gender), practiceButton: season.practiceOpen && !p.retired,
     practice: `${p.practice.focus === 'auto' ? 'おまかせ' : ABILITY_NAME[p.practice.focus]}・${ROLE_NAME[p.practice.position].slice(0, 3)}`,
   });
   // 部員名簿：学年ごとのタブ（引退した3年生がいる時だけ「引退」）。背番号の順。入りきらない時は「次へ」

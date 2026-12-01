@@ -8,6 +8,7 @@ import { makePlayer, ROLE_BONUS } from '../sim/sample';
 import { TRAITS } from '../sim/traits';
 import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
 import { SURNAMES } from './names';
+import { makeLook } from '../sim/look';
 
 /** 卒業生の名簿の1行（後で作るOBパネル用） */
 export interface Graduate {
@@ -103,6 +104,8 @@ export function enroll(squad: Squad, year: number, gender: Gender, rng: Rng, qua
   const out: Player[] = [];
   for (let i = 0; i < Math.min(n, quality.max); i++) {
     const p = makeNewcomer(rng, squad, year, gender, i + 1, quality.avg);
+    // 見た目は入学した時に、今の部品の一覧から決めて残す
+    p.look = makeLook(p.id, gender);
     squad.players.push(p);
     out.push(p);
   }

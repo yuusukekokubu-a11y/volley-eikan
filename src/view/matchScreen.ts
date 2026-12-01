@@ -5,6 +5,7 @@
 // セットの中で止まる場面では、仮の停止画面（タイムアウト・選手交代・試合に戻る）を出す。
 // 画面の見た目は第4段階（デザイン）で作り込む。
 
+import { playerFace } from './faceIcon';
 import { FATIGUE, MATCH } from '../sim/constants';
 import { Match, type BestOf, type MatchOptions } from '../sim/game';
 import { aceOf, MANAGER_MAX, MANAGER_SKILL_IDS, MANAGER_SKILLS } from '../sim/manager';
@@ -71,6 +72,8 @@ function newMatch() {
     bench: { A: makeBench(1, 'A', gender, 55), B: makeBench(2, 'B', gender, 55) },
   });
   r3.setGender(gender);
+  r3.setLooks([...match.lineups.A.rotation.map(s => s.player), ...match.lineups.B.rotation.map(s => s.player),
+    ...[match.lineups.A.libero, match.lineups.B.libero].filter((p): p is Player => !!p), ...match.bench.A, ...match.bench.B]);
   game = null;
   pb = null;
   r3.reset();
@@ -254,9 +257,9 @@ function rosterParts(team: TeamState, bench: Player[], fatigue: Record<string, n
   const pages = 1 + Math.ceil(sorted.length / per);
   rPage %= pages;
   const items: [Player, RowContext][] = rPage === 0 ? [
-    ...team.rotation.map(sl => [sl.player, { mode, role: sl.role, where: 'コート' }] as [Player, RowContext]),
-    ...(team.libero ? [[team.libero, { mode, role: 'L' as Role, where: 'リベロ' }] as [Player, RowContext]] : []),
-  ] : sorted.slice((rPage - 1) * per, rPage * per).map(p => [p, { mode, where: '控え', selected: selBench }] as [Player, RowContext]);
+    ...team.rotation.map(sl => [sl.player, { mode, role: sl.role, where: 'コート', face: playerFace(sl.player, gender, OWN) }] as [Player, RowContext]),
+    ...(team.libero ? [[team.libero, { mode, role: 'L' as Role, where: 'リベロ', face: playerFace(team.libero, gender, OWN, 'L') }] as [Player, RowContext]] : []),
+  ] : sorted.slice((rPage - 1) * per, rPage * per).map(p => [p, { mode, where: '控え', selected: selBench, face: playerFace(p, gender, OWN) }] as [Player, RowContext]);
   for (const [p, ctx] of items) if ((fatigue[p.id] ?? 0) >= FATIGUE.tiredNote) ctx.tired = '足が止まってきた';
   return {
     html: `<div class="plist">${rowHeadHtml(mode)}${items.map(([p, ctx]) => playerRowHtml(p, ctx)).join('')}</div>`,

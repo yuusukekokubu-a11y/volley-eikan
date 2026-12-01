@@ -1,76 +1,61 @@
 // 選手の見た目（部品の組み合わせ）。計算には使わない、見た目だけのデータ。
-// 入学の時にランダムで決まる（選手の ID から決めるので、セーブを読み込んでも、相手校の選手でも、いつも同じ見た目になる）。
-// 3D の人形（view/figureB.ts）と、名簿・詳細の顔のアイコンが、同じ見た目を出す。
+// ・部品は名前つきの一覧（LOOK_PARTS）で持つ。一覧に1つ足すだけで増やせる（足した部品には since に新しい版の番号を付ける）
+// ・入学した時に決めた見た目（部品の名前）を、選手のデータとしてセーブに残す。部品を足しても、今いる選手の見た目は変わらない
+// ・決める時は、部品の種類ごとに別の乱数を使う（種類を足しても、ほかの種類の決まり方がずれない）
+// ・相手校の選手は、その年度の初めの版（Season.lookVersion）の一覧で決める（部品を足しても、その年の見た目は変わらない）
+// 3D の人形（view/figureB.ts）と、顔のアイコン（view/faceIcon.ts）が、同じ見た目を出す。
 
 import { Rng } from './rng';
-import type { Gender, Player } from './types';
+import type { Gender } from './types';
 
-export interface Look {
-  /** 体格 0細め 1普通 2がっしり */
-  build: number;
-  /** 肌の色 0〜3 */
-  skin: number;
-  /** 髪型 0〜5（男女で別の6種） */
-  hair: number;
-  /** 髪の色 0黒 1こげ茶 2茶 */
-  hairColor: number;
-  /** 目 0点 1たれ目 2つり目 3細目 */
-  eyes: number;
-  /** 眉 0なし 1細い 2太い */
-  brows: number;
-  /** ヘアバンド 0なし 1白 2黒 3チームの色 */
-  headband: number;
-  /** リストバンド・アームスリーブ（手の根元の輪） 0なし 1白 2黒 3チームの色 */
-  wrist: number;
-  /** 靴下（靴の上の帯） 0白 1黒 2チームの色 */
-  socks: number;
-  /** 膝のサポーター（靴の上に浮いた帯） 0なし 1黒 2白 */
-  knee: number;
-  /** シューズの色 0白 1黒 2赤 3青 4蛍光イエロー 5オレンジ */
-  shoes: number;
-  /** メガネ 0なし 1スポーツメガネ 2ふつうのメガネ */
-  glasses: number;
-  /** 指のテーピング（浮いた手に白い線） */
-  tape: boolean;
+export interface PartDef {
+  /** 部品の名前（セーブに残す。あとで変えない） */
+  id: string;
+  /** 見本ページで出す呼び名 */
+  name: string;
+  /** 出やすさ（重み） */
+  w: number;
+  /** この部品を足した版（最初の部品は1） */
+  since: number;
 }
 
-/** 部品の出やすさ（重み）。並びは上の番号の順 */
-export const LOOK_WEIGHTS = {
-  build: [1, 2, 1],
-  skin: [2, 3, 2, 1],
-  hair: [1, 1, 1, 1, 1, 1],
-  hairColor: [6, 3, 1],
-  eyes: [1, 1, 1, 1],
-  brows: [1, 2, 2],
-  headband: [6, 1, 1, 1],
-  wrist: [8, 2, 2, 1],
-  socks: [5, 3, 2],
-  knee: [3, 2, 1],
-  shoes: [3, 3, 1, 1, 1, 1],
-  glasses: [18, 1, 1],
-  /** 指のテーピングをしている確率 */
-  tape: 0.2,
-};
+const p = (id: string, name: string, w: number, since = 1): PartDef => ({ id, name, w, since });
 
-function pickW(rng: Rng, w: number[]): number {
-  const sum = w.reduce((a, b) => a + b, 0);
-  let r = rng.next() * sum;
-  for (let i = 0; i < w.length; i++) {
-    r -= w[i];
-    if (r < 0) return i;
-  }
-  return w.length - 1;
-}
+/** 今の部品の一覧の版。部品を足したら1つ上げ、足した部品の since にこの番号を付ける */
+export const LOOK_VERSION = 1;
 
-export function randomLook(rng: Rng): Look {
-  const W = LOOK_WEIGHTS;
-  return {
-    build: pickW(rng, W.build), skin: pickW(rng, W.skin), hair: pickW(rng, W.hair), hairColor: pickW(rng, W.hairColor),
-    eyes: pickW(rng, W.eyes), brows: pickW(rng, W.brows), headband: pickW(rng, W.headband), wrist: pickW(rng, W.wrist),
-    socks: pickW(rng, W.socks), knee: pickW(rng, W.knee), shoes: pickW(rng, W.shoes), glasses: pickW(rng, W.glasses),
-    tape: rng.chance(W.tape),
-  };
+/**
+ * 部品の一覧。種類ごとに、1つ目はその種類を持っていない時の見た目（あとで種類を足した時、前からいる選手はこれになる）。
+ * 髪型は男女で別の一覧（hairMale・hairFemale）で、見た目には hair として残す
+ */
+export const LOOK_PARTS = {
+  build: [p('normal', '普通', 2), p('slim', '細め', 1), p('stocky', 'がっしり', 1)],
+  skin: [p('normal', '普通', 3), p('light', '明るめ', 2), p('tan', 'やや濃い', 2), p('deep', '日焼け', 1)],
+  hairMale: [p('short', '短髪', 1), p('buzz', '坊主', 1), p('crew', 'スポーツ刈り', 1), p('bangs', '前髪あり', 1), p('center', 'センター分け', 1), p('spiky', 'ツンツン', 1)],
+  hairFemale: [p('short', 'ショート', 1), p('bob', 'ボブ', 1), p('pony', 'ポニーテール', 1), p('bun', 'お団子', 1), p('low', '一つ結び', 1), p('blunt', '前髪ぱっつん', 1)],
+  hairColor: [p('black', '黒', 6), p('darkBrown', 'こげ茶', 3), p('brown', '茶', 1)],
+  eyes: [p('dot', '点', 1), p('droopy', 'たれ目', 1), p('sharp', 'つり目', 1), p('narrow', '細目', 1)],
+  brows: [p('none', 'なし', 1), p('thin', '細い', 2), p('thick', '太い', 2)],
+  headband: [p('none', 'なし', 6), p('white', '白', 1), p('black', '黒', 1), p('team', 'チームの色', 1)],
+  wrist: [p('none', 'なし', 8), p('white', '白', 2), p('black', '黒', 2), p('team', 'チームの色', 1)],
+  tape: [p('none', 'なし', 8), p('tape', 'あり', 2)],
+  socks: [p('white', '白', 5), p('black', '黒', 3), p('team', 'チームの色', 2)],
+  knee: [p('none', 'なし', 3), p('black', '黒', 2), p('white', '白', 1)],
+  shoes: [p('white', '白', 3), p('black', '黒', 3), p('red', '赤', 1), p('blue', '青', 1), p('yellow', '蛍光イエロー', 1), p('orange', 'オレンジ', 1)],
+  glasses: [p('none', 'なし', 18), p('sport', 'スポーツメガネ', 1), p('round', 'ふつうのメガネ', 1)],
+} satisfies Record<string, PartDef[]>;
+
+/** 見た目の種類（髪型は hair にまとめる） */
+export type LookKey = 'build' | 'skin' | 'hair' | 'hairColor' | 'eyes' | 'brows' | 'headband' | 'wrist' | 'tape' | 'socks' | 'knee' | 'shoes' | 'glasses';
+/** 見た目：種類ごとの部品の名前。持っていない種類は、その種類の1つ目の部品として描く */
+export type Look = Partial<Record<LookKey, string>>;
+
+/** 種類ごとの部品の一覧（髪型は男女で分かれる） */
+export function partsOf(key: LookKey, gender: Gender): PartDef[] {
+  if (key === 'hair') return gender === 'female' ? LOOK_PARTS.hairFemale : LOOK_PARTS.hairMale;
+  return LOOK_PARTS[key];
 }
+export const LOOK_KEYS: LookKey[] = ['build', 'skin', 'hair', 'hairColor', 'eyes', 'brows', 'headband', 'wrist', 'tape', 'socks', 'knee', 'shoes', 'glasses'];
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -78,13 +63,32 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-/** 選手の見た目（持っていなければ ID から決める。同じ選手はいつも同じ見た目） */
-export function lookOf(p: Pick<Player, 'id'> & { look?: Look }): Look {
-  return p.look ?? randomLook(new Rng(hash(`look-${p.id}`)));
+/**
+ * 見た目を決める。key（選手の ID など）が同じなら同じ見た目。version までの部品だけから選ぶ。
+ * 種類ごとに別の乱数を使うので、種類を足しても、ほかの種類の決まり方はずれない
+ */
+export function makeLook(key: string, gender: Gender, version = LOOK_VERSION): Look {
+  const look: Look = {};
+  for (const k of LOOK_KEYS) {
+    const list = partsOf(k, gender).filter(x => x.since <= version);
+    const rng = new Rng(hash(`look-${k}-${key}`));
+    const sum = list.reduce((a, b) => a + b.w, 0);
+    let r = rng.next() * sum;
+    let pick = list[list.length - 1];
+    for (const x of list) { r -= x.w; if (r < 0) { pick = x; break; } }
+    look[k] = pick.id;
+  }
+  return look;
 }
 
-/** 男女で髪型の名前が変わる（見本ページ用） */
-export const HAIR_NAMES: Record<Gender, string[]> = {
-  male: ['坊主', '短髪', 'スポーツ刈り', '前髪あり', 'センター分け', 'ツンツン'],
-  female: ['ショート', 'ボブ', 'ポニーテール', 'お団子', '一つ結び', '前髪ぱっつん'],
-};
+/** 見た目の部品の名前（持っていない種類・知らない名前は、その種類の1つ目） */
+export function partOf(look: Look, key: LookKey, gender: Gender): string {
+  const list = partsOf(key, gender);
+  const id = look[key];
+  return id && list.some(x => x.id === id) ? id : list[0].id;
+}
+
+/** 選手の見た目（持っていなければ ID から決める。試合だけの確認用ページの選手など） */
+export function lookOf(pl: { id: string; look?: Look }, gender: Gender): Look {
+  return pl.look ?? makeLook(pl.id, gender);
+}

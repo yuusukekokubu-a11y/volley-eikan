@@ -92,6 +92,8 @@ export interface Player extends Abilities {
   career: string | null;
   /** 練習効率（イベントの効き目）：練習の経験に掛ける数と、残りの回数（練習カードを使った回数で減る）。なければ普通 */
   efficiency?: { mul: number; left: number } | null;
+  /** 見た目（部品の名前。入学した時に決まり、セーブに残す。sim/look.ts） */
+  look?: import('./look').Look;
   /** 練習指示：伸ばす能力（おまかせ＝カードどおり）と、練習するポジション */
   practice: { focus: TrainKey | 'auto'; position: Role };
 

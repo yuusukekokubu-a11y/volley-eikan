@@ -2,6 +2,7 @@
 // スタメン・並び・作戦は前の試合の設定を引き継ぐ（Season.matchPlan）。大会の登録は1試合目の後、その大会の間は変えられない。
 // 入れ替えは2回押し：マグネットを押して選び、もう1つのマグネットか控えの行を押す。
 
+import { playerFace } from './faceIcon';
 import { SQUAD_LIMIT } from '../grow/constants';
 import { buildLineup, planOf, replaceLibero, replaceStarter, rotateLineup, swapSlots, type Lineup } from '../grow/lineup';
 import { schoolRankName } from '../grow/reputation';
@@ -122,7 +123,7 @@ export function openPregame(h: PregameHooks) {
     const inReg = reg.includes(p.id);
     const benchCand = !!pick && !!lineup?.bench.some(b => b.id === p.id);
     const where = i >= 0 ? `コート${i + 1}` : isLib ? 'リベロ' : inReg ? '控え' : '登録外';
-    return { mode: 'pregame', where, role: i >= 0 ? t!.rotation[i].role : isLib ? 'L' : undefined, year: s.year, selected: benchCand, dim: !inReg };
+    return { mode: 'pregame', where, role: i >= 0 ? t!.rotation[i].role : isLib ? 'L' : undefined, year: s.year, selected: benchCand, dim: !inReg, face: playerFace(p, s.gender, 'A', isLib ? 'L' : undefined) };
   };
 
   /** 選手タブ：1ページ目はコートの6人とリベロ、「次へ」で控え（入る行の数ずつ） */
@@ -157,7 +158,7 @@ export function openPregame(h: PregameHooks) {
     const main = [...ot.rotation.map(x => x.player), ...(ot.libero ? [ot.libero] : [])];
     const ctx = (p: Player): RowContext => {
       const i = ot.rotation.findIndex(x => x.player.id === p.id);
-      return { mode: 'opponent', role: i >= 0 ? ot.rotation[i].role : 'L' };
+      return { mode: 'opponent', role: i >= 0 ? ot.rotation[i].role : 'L', face: playerFace(p, s.gender, 'B', i >= 0 ? undefined : 'L') };
     };
     // 監督特能「データ分析」：相手の方針・エース・選手の傾向（緑の特能）
     let scout = '';
@@ -223,7 +224,7 @@ export function openPregame(h: PregameHooks) {
     if (tab === 'opp') {
       bindRows(pane, id => {
         const p = [...opp.team.rotation.map(x => x.player), ...(opp.team.libero ? [opp.team.libero] : []), ...opp.bench].find(x => x.id === id);
-        if (p) showPlayerDetail($('app'), p, { mode: 'opponent' });
+        if (p) showPlayerDetail($('app'), p, { mode: 'opponent', face: playerFace(p, s.gender, 'B', opp.team.libero?.id === p.id ? 'L' : undefined) });
       });
     }
     // 下の段：見せ方と試合開始
@@ -243,6 +244,7 @@ export function openPregame(h: PregameHooks) {
     };
   };
 
-  draw();
+  // 先に出してから描く（控えのページに入る行の数を、画面の高さから数えるため）
   $('pregame').classList.remove('hidden');
+  draw();
 }

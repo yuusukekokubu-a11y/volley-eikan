@@ -2,8 +2,7 @@
 // 描画は1つの WebGL で、1体ずつ撮って2Dのキャンバスに写す（WebGL を何個も作らないため）。
 
 import * as THREE from 'three';
-import { HAIR_NAMES, randomLook, type Look } from '../sim/look';
-import { Rng } from '../sim/rng';
+import { LOOK_PARTS, makeLook, partsOf, type Look, type LookKey } from '../sim/look';
 import { makeTeam } from '../sim/sample';
 import { simulateRally } from '../sim/rally';
 import type { Gender } from '../sim/types';
@@ -65,7 +64,8 @@ function shot(look: Look, gender: Gender, o: { head?: boolean; height?: number; 
   return c;
 }
 
-const plain: Look = { build: 1, skin: 1, hair: 1, hairColor: 0, eyes: 0, brows: 0, headband: 0, wrist: 0, socks: 0, knee: 0, shoes: 0, glasses: 0, tape: false };
+/** 見本の基本の見た目：どの種類も1つ目の部品（その種類を変える段で、その部品だけを変える） */
+const plain: Look = {};
 
 function section(title: string, note: string, items: { label: string; canvas: HTMLCanvasElement }[], cls = '') {
   const out = document.getElementById('out')!;
@@ -92,29 +92,29 @@ function section(title: string, note: string, items: { label: string; canvas: HT
   out.appendChild(row);
 }
 
-const vary = <K extends keyof Look>(k: K, names: string[], gender: Gender = 'male', extra: Partial<Look> = {}) =>
-  names.map((label, i) => ({ label, canvas: shot({ ...plain, ...extra, [k]: k === 'tape' ? i === 1 : i } as Look, gender) }));
+// 部品の一覧（LOOK_PARTS）から段を作る：部品を一覧に足すと、ここにも自動で並ぶ
+const TITLES: Record<LookKey, string> = {
+  build: '体格', skin: '肌の色', hair: '髪型', hairColor: '髪の色', eyes: '目', brows: '眉', headband: 'ヘアバンド',
+  wrist: 'リストバンド・アームスリーブ（手の根元の輪）', tape: '指のテーピング（浮いた手に白い線）', socks: '靴下（靴の上の帯）',
+  knee: '膝のサポーター（靴の少し上に浮いた帯）', shoes: 'シューズの色（底は白）', glasses: 'メガネ',
+};
+const FACE: LookKey[] = ['eyes', 'brows'];
+const KEYS: LookKey[] = ['build', 'skin', 'hair', 'hairColor', 'eyes', 'brows', 'headband', 'wrist', 'tape', 'socks', 'knee', 'shoes', 'glasses'];
+for (const k of KEYS) {
+  for (const gender of (k === 'hair' ? ['male', 'female'] : ['male']) as Gender[]) {
+    const list = partsOf(k, gender);
+    const head = FACE.includes(k);
+    const base: Look = k === 'hairColor' ? { hair: 'bangs' } : {};
+    section(`${TITLES[k]}${k === 'hair' ? (gender === 'male' ? '・男子' : '・女子') : ''}（${list.length}種）`, '',
+      list.map(x => ({ label: `${x.name}${x.since > 1 ? `（版${x.since}）` : ''}`, canvas: shot({ ...plain, ...base, [k]: x.id }, gender, head ? { head: true, w: 110, h: 110 } : {}) })));
+    if (k === 'glasses') section('メガネ（顔）', '', list.map(x => ({ label: x.name, canvas: shot({ ...plain, glasses: x.id }, gender, { head: true, w: 110, h: 110 }) })));
+  }
+}
+void LOOK_PARTS;
 
-section('1. 体格（3種）', '体の横幅を変えます。身長による大きさの差は今のまま（ここでは同じ身長）。', vary('build', ['細め', '普通', 'がっしり']));
-section('2. 肌の色（4種）', '', vary('skin', ['明るめ', '普通', 'やや濃い', '日焼け']));
-section('3. 髪型・男子（6種）', '', vary('hair', HAIR_NAMES.male));
-section('3. 髪型・女子（6種）', '', vary('hair', HAIR_NAMES.female, 'female'));
-section('4. 髪の色（3種）', '', vary('hairColor', ['黒', 'こげ茶', '茶'], 'male', { hair: 3 }));
-section('5. 目（4種）', '', [0, 1, 2, 3].map(i => ({ label: ['点', 'たれ目', 'つり目', '細目'][i], canvas: shot({ ...plain, eyes: i }, 'male', { head: true, w: 110, h: 110 }) })));
-section('5. 眉（3種）', '', [0, 1, 2].map(i => ({ label: ['なし', '細い', '太い'][i], canvas: shot({ ...plain, brows: i }, 'male', { head: true, w: 110, h: 110 }) })));
-section('6. ヘアバンド', '', vary('headband', ['なし', '白', '黒', 'チームの色']));
-section('7. リストバンド・アームスリーブ（手の根元の輪）', '', vary('wrist', ['なし', '白', '黒', 'チームの色']));
-section('7. 指のテーピング（浮いた手に白い線）', '', vary('tape', ['なし', 'あり']));
-section('7. 靴下（靴の上の帯）', '', vary('socks', ['白', '黒', 'チームの色']));
-section('7. 膝のサポーター（靴の少し上に浮いた帯）', '見本で判断していただくもの。', vary('knee', ['なし', '黒', '白']));
-section('8. シューズの色（底は白）', '', vary('shoes', ['白', '黒', '赤', '青', '蛍光イエロー', 'オレンジ']));
-section('9. メガネ', '', vary('glasses', ['なし', 'スポーツメガネ', 'ふつうのメガネ']));
-section('9. メガネ（顔）', '', [0, 1, 2].map(i => ({ label: ['なし', 'スポーツメガネ', 'ふつうのメガネ'][i], canvas: shot({ ...plain, glasses: i }, 'male', { head: true, w: 110, h: 110 }) })));
-
-// ランダムに決めた例（出やすさは LOOK_WEIGHTS のとおり）
+// ランダムに決めた例（出やすさは LOOK_PARTS の重みのとおり）
 for (const gender of ['male', 'female'] as Gender[]) {
-  const rng = new Rng(gender === 'male' ? 11 : 22);
-  const looks = Array.from({ length: 12 }, () => randomLook(rng));
+  const looks = Array.from({ length: 12 }, (_, i) => makeLook(`sample-${gender}-${i}`, gender));
   section(`ランダムな例・${gender === 'male' ? '男子' : '女子'}（12人）`, '身長は 1.70〜1.95m でばらつかせています。',
     looks.map((l, i) => ({ label: `${i + 1}`, canvas: shot(l, gender, { height: 1.7 + ((i * 7) % 6) * 0.05 }) })));
   section(`顔のアイコン・${gender === 'male' ? '男子' : '女子'}（上と同じ12人）`, '一覧の名前の前に小さく出すもの。',

@@ -27,6 +27,10 @@
 .prow .c-where { width: 34px; font-size: 11px; opacity: 0.8; }
 .prow .c-no { width: 20px; text-align: right; font-weight: 800; }
 .prow .c-name { width: 58px; font-weight: 700; }
+/* 顔のアイコン（一覧の名前の前） */
+.prow .c-face { width: 26px; height: 26px; }
+.prow .c-face img { width: 26px; height: 26px; display: block; border-radius: 50%; background: rgba(28, 34, 48, 0.06); }
+.pd-face { width: 64px; height: 64px; border-radius: 50%; background: rgba(28, 34, 48, 0.06); align-self: center; }
 .prow .c-name .new { margin-left: 2px; font-size: 9px; color: var(--new); }
 .prow .c-grade { width: 14px; text-align: center; }
 .prow .c-role { width: 30px; font-size: 12px; opacity: 0.9; }

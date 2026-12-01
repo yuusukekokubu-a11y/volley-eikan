@@ -8,7 +8,7 @@ import {
   handGoal, handSpread, makeShadow, numberSprite, placeShadow, smoothHip, trackHead, v3, type Figure,
 } from './figure';
 import type { MotionState } from './motion';
-import { lookOf, type Look } from '../sim/look';
+import { lookOf, partOf, type Look } from '../sim/look';
 import type { Gender } from '../sim/types';
 import { BUILD_WIDTH, buildHead, decorateHand, decorateShoe, LOOK_COLORS, mat } from './lookParts';
 import type { Frame, PlayerFrame } from './playback';
@@ -58,7 +58,7 @@ export class FigureB implements Figure {
   private hipY?: number;
 
   /** look を省くと選手の ID から決める（同じ選手はいつも同じ見た目） */
-  constructor(pl: PlayerFrame, gender: Gender = 'male', look: Look = lookOf({ id: pl.id })) {
+  constructor(pl: PlayerFrame, gender: Gender = 'male', look: Look = lookOf({ id: pl.id }, gender)) {
     const F = (this.F = pl.height * SCALE);
     const s = (r: readonly [number, number, number]) => [r[0] * F, r[1] * F, r[2] * F] as const;
     const color = TEAM_COLOR[pl.team][pl.role === 'L' ? 'libero' : 'main'];
@@ -70,7 +70,7 @@ export class FigureB implements Figure {
     const shortsM = ellipsoid(s(B.shortsR), shorts);
     shortsM.position.y = B.shortsY * F;
     // 体格：体の横幅（前後と左右）を変える
-    const bw = BUILD_WIDTH[look.build] ?? 1;
+    const bw = BUILD_WIDTH[partOf(look, 'build', gender)] ?? 1;
     const body = ellipsoid([B.bodyR[0] * F * bw, B.bodyR[1] * F, B.bodyR[2] * F * bw], shirt);
     body.position.y = B.bodyY * F;
     this.upper.add(shortsM, body);
@@ -82,17 +82,17 @@ export class FigureB implements Figure {
     this.upper.add(this.head);
 
     const handGeo = new THREE.SphereGeometry(B.handR * F, 12, 10);
-    const skin = mat(LOOK_COLORS.skin[look.skin] ?? LOOK_COLORS.skin[1]);
+    const skin = mat(LOOK_COLORS.skin[partOf(look, 'skin', gender)]);
     this.handN = new THREE.Mesh(handGeo, skin);
     this.handF = new THREE.Mesh(handGeo, skin);
-    decorateHand(this.handN, look, B.handR * F, color);
-    decorateHand(this.handF, look, B.handR * F, color);
+    decorateHand(this.handN, look, gender, B.handR * F, color);
+    decorateHand(this.handF, look, gender, B.handR * F, color);
     this.upper.add(this.handN, this.handF);
 
     this.shoeN = ellipsoid(s(B.shoe), SHOE, 12);
     this.shoeF = ellipsoid(s(B.shoe), SHOE, 12);
-    decorateShoe(this.shoeN, look, color);
-    decorateShoe(this.shoeF, look, color);
+    decorateShoe(this.shoeN, look, gender, color);
+    decorateShoe(this.shoeF, look, gender, color);
     this.pitch.add(this.shoeN, this.shoeF);
 
     const label = numberSprite(pl.number, color, 0.36 * (F / 1.6));

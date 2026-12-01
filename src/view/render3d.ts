@@ -2,6 +2,7 @@
 // 計算の座標 (x, y, z) は Three.js では (x, z, -y) に置く（Three.js は y が上）。
 // カメラはテレビ中継のように手前の横（y が負の側）の斜め上に置く。
 
+import type { Look } from '../sim/look';
 import * as THREE from 'three';
 import { COURT } from '../sim/constants';
 import type { Gender } from '../sim/types';
@@ -84,6 +85,12 @@ export class Render3D {
 
     this.camera.position.copy(TV_CAMERA);
     this.camera.lookAt(TV_LOOK);
+  }
+
+  /** 選手の見た目（選手の ID → 部品）。持っていない選手は ID から決める */
+  private looks = new Map<string, Look>();
+  setLooks(players: { id: string; look?: Look }[]) {
+    this.looks = new Map(players.filter(p => p.look).map(p => [p.id, p.look!]));
   }
 
   setGender(g: Gender) {
@@ -189,7 +196,7 @@ export class Render3D {
   }
 
   private makeFigure(pl: PlayerFrame): Figure {
-    return new FigureB(pl, this.gender);
+    return new FigureB(pl, this.gender, this.looks.get(pl.id));
   }
 
   private buildCourt() {
