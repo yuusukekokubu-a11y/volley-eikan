@@ -544,18 +544,21 @@ function showPage(title: string, sum: string, tabs: string, body: string, foot: 
 function openMatch() {
   openPregame({
     season, schoolName: career.school.name,
-    start: (reg, show) => (show === 'watch' ? watchMatch(reg) : afterMatch(season.playMatch(reg))),
+    start: reg => watchMatch(reg),
   });
 }
 
-/** 試合を見る：試合の画面を重ねて開き、終わったら結果を受け取る */
+/** 試合を見る：試合の画面を重ねて開き、終わったら結果を受け取る。見せ方と速さは次の試合にも引き継ぐ */
 function watchMatch(reg: string[]) {
   const setup = season.matchSetup(reg);
   $('matchScreen').classList.remove('hidden');
-  playEmbedded(setup.options, outcome => {
-    $('matchScreen').classList.add('hidden');
-    afterMatch(season.finishMatch(outcome, setup.registered));
-  });
+  const plan = season.matchPlan;
+  playEmbedded(setup.options, { mode: plan.show ?? 'full', speed: plan.speed ?? 1 },
+    p => season.setMatchPlan({ ...season.matchPlan, show: p.mode, speed: p.speed }),
+    outcome => {
+      $('matchScreen').classList.add('hidden');
+      afterMatch(season.finishMatch(outcome, setup.registered));
+    });
 }
 
 /** 試合の後：結果を見せ、続けて試合があれば（本戦）次の試合前へ */

@@ -96,12 +96,9 @@
           </div>
         </div>
         <div id="msg"></div>
-        <div id="controls">
-          <button id="btnPlay">❚❚</button>
-          <button id="btnSpeed">1倍</button>
-          <button id="btnMode">フル</button>
-          <button id="btnGender">男子</button>
-        </div>
+        <div id="controls"><button id="btnPause" aria-label="ポーズ">❚❚</button></div>
+        <!-- ポーズの紙：試合に戻る・速さ・見せ方（采配はここではできない） -->
+        <div id="pause" class="hidden"><div id="pauseBox"></div></div>
         <!-- 停止画面：ベンチで監督が持つ小さな作戦ボード（周りに体育館の床が少し見える） -->
         <div id="stop" class="hidden">
           <div class="bench-board">

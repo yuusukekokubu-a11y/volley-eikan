@@ -10,23 +10,20 @@ import type { Season } from '../grow/season';
 import { aceOf } from '../sim/manager';
 import { TRAITS } from '../sim/traits';
 import type { Player, Tactics } from '../sim/types';
-import { abilityRank, nextHtml, ROW_H, ROW_HEAD_H, TACTIC_NAME, TACTIC_OPTS } from './common';
+import { abilityRank, nextHtml, SHOW_NAME, type ShowMode, ROW_H, ROW_HEAD_H, TACTIC_NAME, TACTIC_OPTS } from './common';
 import { bestRole, bindRows, playerRowHtml, rowHeadHtml, ROLE_SHORT, showPlayerDetail, type RowContext } from './parts/player';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 type Tab = 'squad' | 'reg' | 'tactics' | 'opp' | 'scout';
 type Pick = { kind: 'slot'; i: number } | { kind: 'libero' } | null;
-export type Show = 'result' | 'watch';
 
-/** 見せ方は前の試合の選び方を引き継ぐ */
-let show: Show = 'watch';
 
 export interface PregameHooks {
   season: Season;
   schoolName: string;
   /** 試合開始（登録した選手の ID と見せ方） */
-  start: (registered: string[], show: Show) => void;
+  start: (registered: string[]) => void;
 }
 
 /** 作戦ボードのコートの位置：上の段（ネット側）はゾーン4・3・2、下の段はゾーン5・6・1（並びの添え字） */
@@ -41,6 +38,7 @@ export function openPregame(h: PregameHooks) {
   let reg = s.defaultRegistration();
   let tactics: Tactics = { ...s.matchPlan.tactics };
   let lineup: Lineup | null = null;
+  let show: ShowMode = s.matchPlan.show ?? 'full';
   let tab: Tab = 'squad';
   /** 選手タブのページ：0はコートの6人とリベロ、1から控え */
   let page = 0;
@@ -229,18 +227,19 @@ export function openPregame(h: PregameHooks) {
       });
     }
     // 下の段：見せ方と試合開始
-    $('pgShow').innerHTML = ([['result', '結果だけ'], ['watch', '試合を見る']] as [Show, string][]).map(([k, n]) =>
-      `<button class="pill ${show === k ? 'on' : 'ghost'}" data-show="${k}">${n}</button>`).join('');
+    // 見せ方（フル／ハイライト／結果のみ）。前の試合の選び方を引き継ぐ
+    $('pgShow').innerHTML = (['full', 'highlight', 'result'] as ShowMode[]).map(k =>
+      `<button class="pill ${show === k ? 'on' : 'ghost'}" data-show="${k}">${SHOW_NAME[k]}</button>`).join('');
     for (const b of Array.from($('pgShow').querySelectorAll<HTMLButtonElement>('button[data-show]'))) {
-      b.onclick = () => { show = b.getAttribute('data-show') as Show; draw(); };
+      b.onclick = () => { show = b.getAttribute('data-show') as ShowMode; draw(); };
     }
     const ok = !regErr() && !!lineup;
     ($('pgStart') as HTMLButtonElement).disabled = !ok;
     ($('pgStart') as HTMLButtonElement).onclick = () => {
       if (!ok || !lineup) return;
-      s.setMatchPlan({ lineup: planOf(lineup.team), tactics });
+      s.setMatchPlan({ ...s.matchPlan, lineup: planOf(lineup.team), tactics, show });
       $('pregame').classList.add('hidden');
-      h.start(reg, show);
+      h.start(reg);
     };
   };
 

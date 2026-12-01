@@ -13,6 +13,9 @@ export interface LineupPlan {
 export interface MatchPlan {
   lineup: LineupPlan | null;
   tactics: Tactics;
+  /** 試合の見せ方と再生の速さ（次の試合にも引き継ぐ） */
+  show?: 'full' | 'highlight' | 'result';
+  speed?: number;
 }
 
 export const DEFAULT_TACTICS: Tactics = { attack: 'balance', block: 'spread', receive: 'back' };

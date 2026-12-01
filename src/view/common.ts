@@ -65,3 +65,20 @@ export function rowsThatFit(el: HTMLElement, reserve = 0): number {
 export function nextHtml(page: number, pages: number, attr = 'data-next'): string {
   return pages > 1 ? `<button class="pill ghost nextBtn" ${attr}>次へ（${page + 1}/${pages}）</button>` : '';
 }
+
+/** 見せ方の段階：フル（全ラリーを再生）／ハイライト（見せ場だけ再生）／結果のみ（止まる場面まで一気に進む） */
+export type ShowMode = 'full' | 'highlight' | 'result';
+export const SHOW_NAME: Record<ShowMode, string> = { full: 'フル', highlight: 'ハイライト', result: '結果のみ' };
+/** 再生の速さ（倍） */
+export const SPEEDS = [1, 2, 4];
+
+/** ハイライト：見せ場の決め方と、見せ場でないラリーの流し方 */
+export const HIGHLIGHT = {
+  /** 見せ場でないラリーは、得点と一言だけをこの間（ミリ秒）で流す（速さの倍率で短くなる） */
+  pointMs: 700,
+  /** セットの終盤：どちらかがこの点数以降（最終セットは finalFrom） */
+  endgameFrom: 20,
+  finalEndgameFrom: 10,
+  /** 長いラリー：ボールがネットを越えた回数がこれ以上 */
+  longRallyCrossings: 4,
+};

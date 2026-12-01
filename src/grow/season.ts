@@ -795,7 +795,7 @@ export class Season {
 
   /** 試合前の画面で決めた並びと作戦を残す（次の試合に引き継ぐ） */
   setMatchPlan(plan: MatchPlan) {
-    this.matchPlan = { lineup: plan.lineup, tactics: { ...plan.tactics } };
+    this.matchPlan = { ...this.matchPlan, ...plan, tactics: { ...plan.tactics } };
   }
 
   /** 登録した選手と、引き継いだ並び・作戦から作るチーム（並びが使えなければ自動で決める） */
