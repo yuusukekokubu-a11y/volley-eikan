@@ -10,7 +10,7 @@ import { OWN, SetGame, type StopInfo } from '../sim/match';
 import { makeBench, makeTeam } from '../sim/sample';
 import { TRAITS } from '../sim/traits';
 import type { AttackTactic, BlockTactic, Gender, Player, RallyRecord, ReceiveTactic, Role, Tactics, TeamId, TeamState } from '../sim/types';
-import { PLAYBACK_RATE, TACTIC_NAME, TACTIC_OPTS } from './common';
+import { PLAYBACK_RATE, rowsThatFit, TACTIC_NAME, TACTIC_OPTS } from './common';
 import { Playback, pointText } from './playback';
 import { bindRows, playerRowHtml, ROLE_SHORT, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { Render3D } from './render3d';
@@ -212,17 +212,28 @@ function tiredHtml(p: Player, fatigue: Record<string, number>): string {
   return f >= FATIGUE.tiredNote ? '<span class="tired">足が止まってきた</span>' : '';
 }
 
-/** 自チームの一覧（共通部品の行）：コート・リベロ・控え。行を押すと詳細を真ん中に出す */
-function rosterParts(team: TeamState, bench: Player[], fatigue: Record<string, number>, mode: 'pregame' | 'stop'): { html: string; find: (id: string) => [Player, RowContext] | undefined } {
-  const items: [Player, RowContext][] = [
+/** 右側の一覧のタブ（セット間・試合前は「選手／作戦」）とページ（0はコートの6人とリベロ、1から控え） */
+let rTab: 'players' | 'tactics' = 'players';
+let rPage = 0;
+
+/**
+ * 自チームの一覧（共通部品の行）。スクロールしないように、1ページ目はコートの6人とリベロ、「次へ」で控えを入る数ずつ。
+ * 行を押すと詳細を真ん中に出す
+ */
+function rosterParts(team: TeamState, bench: Player[], fatigue: Record<string, number>, mode: 'pregame' | 'stop', selBench = false): { html: string; find: (id: string) => [Player, RowContext] | undefined; pages: number } {
+  const per = rowsThatFit($('stopRight'));
+  const sorted = [...bench].sort((a, b) => a.number - b.number);
+  const pages = 1 + Math.ceil(sorted.length / per);
+  rPage %= pages;
+  const items: [Player, RowContext][] = rPage === 0 ? [
     ...team.rotation.map(sl => [sl.player, { mode, role: sl.role, where: 'コート' }] as [Player, RowContext]),
     ...(team.libero ? [[team.libero, { mode, role: 'L' as Role, where: 'リベロ' }] as [Player, RowContext]] : []),
-    ...bench.map(p => [p, { mode, where: '控え', dim: true }] as [Player, RowContext]),
-  ];
+  ] : sorted.slice((rPage - 1) * per, rPage * per).map(p => [p, { mode, where: '控え', selected: selBench }] as [Player, RowContext]);
   for (const [p, ctx] of items) if ((fatigue[p.id] ?? 0) >= FATIGUE.tiredNote) ctx.tired = '足が止まってきた';
   return {
     html: `<div class="plist">${rowHeadHtml(mode)}${items.map(([p, ctx]) => playerRowHtml(p, ctx)).join('')}</div>`,
     find: id => items.find(([p]) => p.id === id),
+    pages,
   };
 }
 
@@ -230,6 +241,17 @@ function rosterParts(team: TeamState, bench: Player[], fatigue: Record<string, n
 function mountRoster(el: HTMLElement, r: ReturnType<typeof rosterParts>, extra = '') {
   el.insertAdjacentHTML('beforeend', r.html + extra);
   bindRows(el, id => { const it = r.find(id); if (it) showPlayerDetail($('app'), it[0], it[1]); });
+}
+
+/** 「次へ」のボタン（一覧が2ページ以上の時） */
+function nextButton(pages: number, redraw: () => void): HTMLButtonElement[] {
+  if (pages <= 1) return [];
+  return [btn(`次へ（${rPage + 1}/${pages}）`, () => { rPage = (rPage + 1) % pages; redraw(); }, false, 'sub next')];
+}
+
+/** 見出しの右のタブ */
+function tabsHtml(list: [string, string][], cur: string): string {
+  return `<span class="btabs">${list.map(([k, n]) => `<button class="btab ${k === cur ? 'on' : ''}" data-rtab="${k}">${n}</button>`).join('')}</span>`;
 }
 
 function btn(label: string, on: () => void, disabled = false, cls = ''): HTMLButtonElement {
@@ -284,6 +306,8 @@ let pick: Pick = null;
 
 function openLineup() {
   pick = null;
+  rPage = 0;
+  rTab = 'players';
   openPanel();
   renderLineup();
 }
@@ -314,34 +338,40 @@ function renderLineup() {
   const zone = (i: number) => magnetHtml(r[i].player, ROLE_SHORT[r[i].role], { tag: 'button', attrs: `data-slot="${i}"`, cls: sel({ kind: 'slot', i }), tired: !!tiredHtml(r[i].player, match.fatigue) });
   const lib = team.libero;
   const next = match.results.length + 1;
+  const tabs = tabsHtml([['players', '選手'], ['tactics', '作戦']], rTab);
   $('stopHead').innerHTML = pre
-    ? headHtml('試合前', '', `${bestOf}セットマッチ`)
-    : headHtml(setScoreHtml(), `次は第${next}セット${match.nextIsFinal ? '（最終セット）' : ''}`, `${bestOf}セットマッチ`);
+    ? headHtml('試合前', `${bestOf}セットマッチ`, tabs)
+    : headHtml(setScoreHtml(), `次は第${next}セット${match.nextIsFinal ? '（最終セット）' : ''}`, tabs);
   const pickBest = pre && !embed
-    ? `<div class="hint">試合の形</div><span class="picklist">${([3, 5] as BestOf[]).map(n => `<button class="pick ${bestOf === n ? 'on' : ''}" data-best="${n}">${n}セットマッチ</button>`).join('')}</span>`
+    ? `<span class="picklist">${([3, 5] as BestOf[]).map(n => `<button class="pick ${bestOf === n ? 'on' : ''}" data-best="${n}">${n}セット</button>`).join('')}</span>`
     : '';
   $('stopLeft').innerHTML = `${courtHtml(zone)}
     <div class="librow">${magnetHtml(lib, 'L', { tag: 'button', attrs: 'data-lib="1"', cls: `lib ${sel({ kind: 'libero' })}` })}<span class="grow1"></span>
       <button class="pick" data-rot="1">並びを回す</button></div>
-    ${pre ? '' : `<div class="results">${resultsHtml()}</div>`}${pickBest}`;
-  const skillRow = pre && !embed
-    ? `<div class="brow"><span class="label">監督特能</span><span class="picklist">${MANAGER_SKILL_IDS.map(id =>
-      `<button class="pick ${managerSkills.includes(id) ? 'on' : ''}" data-ms="${id}">${MANAGER_SKILLS[id].name}</button>`).join('')}</span></div>
-      <div class="hint">監督特能は試作用に3つまで選べる（獲得・失効は育成の段階で作る）</div>`
-    : '';
-  $('stopRight').innerHTML = `${skillRow}${scoutingHtml()}
-    ${embed ? '' : '<div class="hint">2か所を続けて押すと入れ替え（コートのマグネット→控えの行・リベロ）</div>'}
-    ${tacticsHtml(team.tactics)}`;
-  // 一覧：マグネットを選んでいる時は、入れられる控えの行が光り、押すと入れ替え。選んでいない時は詳細
-  const parts = rosterParts(team, match.bench[OWN], match.fatigue, 'pregame');
-  const benchIds = new Set(match.bench[OWN].map(p => p.id));
-  $('stopRight').insertAdjacentHTML('beforeend', pick ? parts.html.replace(/class="prow ([^"]*)" data-player="([^"]+)"/g,
-    (m, cls, id) => (benchIds.has(id) ? `class="prow ${cls} sel" data-player="${id}"` : m)) : parts.html);
-  bindRows($('stopRight'), id => {
-    if (pick && benchIds.has(id)) { tapLineup({ kind: 'bench', id }); return; }
-    const it = parts.find(id);
-    if (it) showPlayerDetail($('app'), it[0], it[1]);
-  });
+    ${pre ? '' : `<div class="results">${match.results.map((x, i) => `第${i + 1}セット <b>${x.A}-${x.B}</b>`).join('　')}</div>`}${pickBest}`;
+  let pages = 1;
+  if (rTab === 'tactics') {
+    const skillRow = pre && !embed
+      ? `<div class="brow"><span class="label">監督特能</span><span class="picklist">${MANAGER_SKILL_IDS.map(id =>
+        `<button class="pick ${managerSkills.includes(id) ? 'on' : ''}" data-ms="${id}">${MANAGER_SKILLS[id].name}</button>`).join('')}</span></div>`
+      : '';
+    $('stopRight').innerHTML = `${tacticsHtml(team.tactics)}${skillRow}${scoutingHtml()}`;
+  } else {
+    // 選手：マグネットを選んでいる時は、控えの行が光り、押すと入れ替え。選んでいない時は詳細
+    $('stopRight').innerHTML = '';
+    const parts = rosterParts(team, match.bench[OWN], match.fatigue, 'pregame', !!pick);
+    pages = parts.pages;
+    const benchIds = new Set(match.bench[OWN].map(p => p.id));
+    $('stopRight').insertAdjacentHTML('beforeend', parts.html);
+    bindRows($('stopRight'), id => {
+      if (pick && benchIds.has(id)) { tapLineup({ kind: 'bench', id }); return; }
+      const it = parts.find(id);
+      if (it) showPlayerDetail($('app'), it[0], it[1]);
+    });
+  }
+  for (const b of Array.from($('stopHead').querySelectorAll<HTMLButtonElement>('button[data-rtab]'))) {
+    b.onclick = () => { rTab = b.getAttribute('data-rtab') as typeof rTab; rPage = 0; renderLineup(); };
+  }
 
   // 試合の形（試合前だけ）。並びを保ったまま作り直す
   for (const b of Array.from($('stopLeft').querySelectorAll<HTMLButtonElement>('button[data-best]'))) {
@@ -382,8 +412,9 @@ function renderLineup() {
   const box = $('stopButtons');
   box.innerHTML = '';
   box.append(
-    btn(pre ? '試合開始' : `第${next}セットへ`, beginSet, false, 'go'),
     modeButton(renderLineup),
+    ...nextButton(pages, renderLineup),
+    btn(pre ? '試合開始' : `第${next}セットへ`, beginSet, false, 'go'),
   );
 }
 
@@ -392,6 +423,8 @@ function tapLineup(p: Exclude<Pick, null>) {
   const a = pick;
   if (!a || JSON.stringify(a) === JSON.stringify(p)) {
     pick = a ? null : p;
+    // コートのマグネットかリベロを選んだら、入れられる控えのページを開く
+    if (pick && pick.kind !== 'bench' && match.bench[OWN].length) { rTab = 'players'; if (rPage === 0) rPage = 1; }
     renderLineup();
     return;
   }
@@ -432,6 +465,7 @@ let currentStop: StopInfo | null = null;
 
 function openStop(stop: StopInfo) {
   currentStop = stop;
+  rPage = 0;
   openPanel();
   renderStopMain();
 }
@@ -445,25 +479,28 @@ function closeStop() {
 function renderStopMain() {
   const g = game!;
   const s = currentStop!;
-  $('stopHead').innerHTML = headHtml(scoreHtml(g.score.A, g.score.B), s.label, `第${g.setNumber}セット　セット ${match.setsWon.A}-${match.setsWon.B}`);
+  $('stopHead').innerHTML = headHtml(scoreHtml(g.score.A, g.score.B), s.label, tabsHtml([['players', '選手']], 'players'));
   const t = g.teams[OWN];
   const dots = (n: number) => '<i class="on"></i>'.repeat(n) + '<i></i>'.repeat(Math.max(0, MATCH.timeouts - n));
   $('stopLeft').innerHTML = `
     ${courtHtml(i => magnetHtml(t.rotation[i].player, ROLE_SHORT[t.rotation[i].role], { tired: (g.fatigue[t.rotation[i].player.id] ?? 0) >= FATIGUE.tiredNote }))}
+    <div class="binfo"><span>第${g.setNumber}セット　セット ${match.setsWon.A}-${match.setsWon.B}</span></div>
     <div class="binfo"><span>タイムアウト <span class="tod">${dots(g.timeoutsLeft.A)}</span></span><span>交代 ${g.subsUsed.A}/6</span>
       ${t.libero ? `<span>リベロ ${t.libero.number}</span>` : ''}</div>
     ${buffsHtml(g)}${lastNotices.length ? `<div class="hint">${lastNotices.join('<br>')}</div>` : ''}`;
   const team = g.teams[OWN];
   $('stopRight').innerHTML = '';
-  mountRoster($('stopRight'), rosterParts(team, g.bench[OWN], g.fatigue, 'stop'));
+  const parts = rosterParts(team, g.bench[OWN], g.fatigue, 'stop');
+  mountRoster($('stopRight'), parts);
   const box = $('stopButtons');
   box.innerHTML = '';
   box.append(
     btn(`タイムアウト（残り${g.timeoutsLeft[OWN]}）`, chooseSkill, !g.canTimeout()),
     btn('選手交代', chooseOut, g.validSubs().length === 0),
     ...(g.canInstinct() ? [btn('勝負勘', chooseInstinct)] : []),
-    btn('試合に戻る', closeStop, false, 'go'),
     modeButton(renderStopMain),
+    ...nextButton(parts.pages, renderStopMain),
+    btn('試合に戻る', closeStop, false, 'go'),
   );
 }
 

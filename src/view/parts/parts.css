@@ -17,10 +17,10 @@
 /* 一覧の入れ物：行は縮めず、入れ物が狭ければ横に送って見る */
 .plist { min-width: max-content; }
 .prow {
-  display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 2px 6px;
+  display: flex; align-items: center; gap: 4px; min-height: 36px; height: 36px; padding: 0 6px; box-sizing: border-box;
   border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; cursor: pointer;
 }
-.prow.head { min-height: 22px; font-size: 10px; opacity: 0.65; cursor: default; }
+.prow.head { min-height: 22px; height: 22px; font-size: 10px; opacity: 0.65; cursor: default; }
 .prow.sel { background: var(--sel); }
 .prow.dim { opacity: 0.55; }
 .prow > span { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; }
@@ -65,14 +65,17 @@
 .pd-layer { position: absolute; inset: 0; z-index: 20; background: var(--shade); display: flex; align-items: center; justify-content: center; }
 .pd-panel {
   position: relative; width: 92%; max-width: 780px; max-height: 92%; box-sizing: border-box;
-  background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 16px 64px; overflow-y: auto; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 16px 64px; overflow: hidden; color: var(--text);
 }
 .pd-close { position: absolute; right: 12px; bottom: 12px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 15px; font-family: inherit; }
 .pd { display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
 .pd-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .pd-no { font-size: 22px; } .pd-name { font-size: 18px; }
 .pd .lbl { font-size: 12px; color: var(--sub); margin-right: 6px; }
-.pd-abil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 24px; }
+.pd-abil { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 18px; }
+/* 詳細は2列（左：能力・適性、右：特能・体力と練習指示・通算）。スクロールしないで収める */
+.pd-cols { display: flex; gap: 18px; }
+.pd-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .pd-abil > div { display: flex; align-items: baseline; justify-content: space-between; }
 .pd-abil .ab { width: auto; gap: 4px; }
 .pd-abil .ab .rk { font-size: 18px; min-width: 24px; line-height: 24px; }

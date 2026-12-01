@@ -4,7 +4,7 @@
 
 import { FIXED_EVENTS, MONEY } from '../grow/constants';
 import { EQUIPMENT } from '../grow/practice';
-import { abilityRank, MOTION } from './common';
+import { abilityRank, MOTION, nextHtml, rowsThatFit } from './common';
 import { bindRows, playerRowHtml, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { REPUTATION } from '../grow/constants';
 import { POLICY, PRACTICE, type TeamPolicy } from '../grow/cards';
@@ -14,6 +14,7 @@ import { enroll } from '../grow/roster';
 import { leadManager, type LandingPreview, type MatchOpponent, type StepResult } from '../grow/season';
 import type { MatchOutcome } from '../grow/matchplay';
 import { openPregame } from './pregame';
+import { bracketSvg, BLOCK_NAMES, ownBlock, type BracketTab } from './bracket';
 import type { Tournament } from '../grow/tournament';
 import { rankName, rankOf } from '../grow/reputation';
 import { PREFECTURES, prefectureById } from '../grow/prefectures';
@@ -252,8 +253,10 @@ function slideRoad(shift: number) {
   }
 }
 
-/** 部員の一覧（全画面）が開いているか */
+/** 部員の一覧（全画面）が開いているか。開いている学年のタブ（0は引退）とページ */
 let squadOpen = false;
+let squadTab = 3;
+let squadPage = 0;
 
 function render() {
   autosave();
@@ -324,22 +327,35 @@ function render() {
     mode: 'grow', year: season.year, isNew: season.newcomers.includes(p), practiceButton: season.practiceOpen && !p.retired,
     practice: `${p.practice.focus === 'auto' ? 'おまかせ' : ABILITY_NAME[p.practice.focus]}・${ROLE_NAME[p.practice.position].slice(0, 3)}`,
   });
-  // 部員名簿：学年ごとに分けて、背番号の順。引退した3年生は最後
-  const groups: [string, string, Player[]][] = [3, 2, 1].map(g => [`${g}年`, `g${g}`, season.squad.players.filter(p => !p.retired && gradeOf(p, season.year) === g)] as [string, string, Player[]]);
-  groups.push(['引退した3年', 'gx', season.squad.players.filter(p => p.retired)]);
-  $('squad').innerHTML = rowHeadHtml('grow') + groups.filter(([, , ps]) => ps.length).map(([title, cls, ps]) =>
-    `<div class="grp ${cls}"><span>${title}</span><small>${ps.length}人</small></div>${[...ps].sort((a, b) => a.number - b.number).map(p => playerRowHtml(p, ctxOf(p))).join('')}`).join('');
-  const act2 = season.squad.players.filter(p => !p.retired);
-  $('squadSum').textContent = `${act2.length}人（${[3, 2, 1].map(g => `${g}年 ${act2.filter(p => gradeOf(p, season.year) === g).length}`).join('・')}）`;
-  for (const b of Array.from($('squad').querySelectorAll<HTMLButtonElement>('button[data-pr]'))) {
-    b.onclick = () => openPractice(b.getAttribute('data-pr')!);
-  }
-  bindRows($('squad'), id => {
-    const p = season.squad.players.find(x => x.id === id);
-    if (p) showPlayerDetail($('app'), p, ctxOf(p));
-  });
-  $('squadNote').textContent = season.practiceOpen ? '練習指示を見直す日' : '';
+  // 部員名簿：学年ごとのタブ（引退した3年生がいる時だけ「引退」）。背番号の順。入りきらない時は「次へ」
   $('squadSheet').classList.toggle('hidden', !squadOpen);
+  if (squadOpen) {
+    const ofTab = (g: number) => season.squad.players.filter(p => (g === 0 ? p.retired : !p.retired && gradeOf(p, season.year) === g));
+    const tabs = [3, 2, 1, 0].filter(g => g !== 0 || ofTab(0).length);
+    if (!tabs.includes(squadTab)) squadTab = 3;
+    $('squadTabs').innerHTML = tabs.map(g => `<button class="tab ${g === squadTab ? 'on' : ''}" data-g="${g}">${g === 0 ? '引退' : `${g}年`}</button>`).join('');
+    for (const b of Array.from($('squadTabs').querySelectorAll<HTMLButtonElement>('button[data-g]'))) {
+      b.onclick = () => { squadTab = Number(b.getAttribute('data-g')); squadPage = 0; render(); };
+    }
+    const ps = [...ofTab(squadTab)].sort((a, b) => a.number - b.number);
+    const per = rowsThatFit($('squadBody'));
+    const pages = Math.max(1, Math.ceil(ps.length / per));
+    squadPage %= pages;
+    $('squad').innerHTML = rowHeadHtml('grow') + ps.slice(squadPage * per, (squadPage + 1) * per).map(p => playerRowHtml(p, ctxOf(p))).join('');
+    $('squadNext').innerHTML = nextHtml(squadPage, pages);
+    const nb = $('squadNext').querySelector<HTMLButtonElement>('button[data-next]');
+    if (nb) nb.onclick = () => { squadPage = (squadPage + 1) % pages; render(); };
+    const act2 = season.squad.players.filter(p => !p.retired);
+    $('squadSum').textContent = `${act2.length}人`;
+    for (const b of Array.from($('squad').querySelectorAll<HTMLButtonElement>('button[data-pr]'))) {
+      b.onclick = () => openPractice(b.getAttribute('data-pr')!);
+    }
+    bindRows($('squad'), id => {
+      const p = season.squad.players.find(x => x.id === id);
+      if (p) showPlayerDetail($('app'), p, ctxOf(p));
+    });
+    $('squadNote').textContent = season.practiceOpen ? '練習指示を見直す日' : '';
+  }
   // 記録：直近の2つだけ
   $('log').innerHTML = log.slice(-2).reverse().map(l => `<span>${l}</span>`).join('');
 }
@@ -489,23 +505,37 @@ function openPractice(id: string) {
 /** 買い物：機材を買う（持つと、その練習のカードが出る。体育館レベルが上がる） */
 function openShop() {
   const draw = () => {
-    const rows = EQUIPMENT.map(e => {
+    // 能力ごとに1行 × 下位・上位の2列
+    const keys: TrainKey[] = ['jump', 'power', 'speed', 'technique', 'block', 'stamina'];
+    const cell = (k: TrainKey, eq: 'basic' | 'advanced') => {
+      const e = EQUIPMENT.find(x => x.equipment === eq && x.abilities.length === 1 && x.abilities[0] === k);
+      if (!e) return '<div></div>';
       const owned = season.equipment.includes(e.id);
-      const price = MONEY.price[e.equipment as 'basic' | 'advanced'];
-      return `<tr><td>${e.name}</td><td>${e.abilities.map(a => ABILITY_NAME[a]).join('・')}</td><td>${e.equipment === 'basic' ? '下位' : '上位'}</td>
-        <td>${price.toLocaleString()}円</td><td>${owned ? '持っている' : `<button data-buy="${e.id}" ${season.money < price ? 'disabled' : ''}>買う</button>`}</td></tr>`;
-    }).join('');
-    $('modalBox').innerHTML = `<div class="text">買い物（お金 ${season.money.toLocaleString()}円・体育館レベル ${season.gym}）</div>
-      <div style="max-height:250px;overflow-y:auto"><table id="shopTable">${rows}</table></div>
-      <div class="choices"><button id="close">閉じる</button></div>`;
-    for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-buy]'))) {
+      const price = MONEY.price[eq];
+      return `<div class="it"><span>${e.name}</span><span class="pr">${price.toLocaleString()}円</span>${owned ? '<span class="own">持っている</span>'
+        : `<button data-buy="${e.id}" ${season.money < price ? 'disabled' : ''}>買う</button>`}</div>`;
+    };
+    showPage('買い物', `お金 ${season.money.toLocaleString()}円・体育館 Lv${season.gym}`, '',
+      `<div class="shop"><span></span><span class="hd">下位の機材</span><span class="hd">上位の機材</span>${keys.map(k => `<span class="ab">${ABILITY_NAME[k]}</span>${cell(k, 'basic')}${cell(k, 'advanced')}`).join('')}</div>`, '');
+    for (const b of Array.from($('pageBody').querySelectorAll<HTMLButtonElement>('button[data-buy]'))) {
       b.onclick = () => { season.buy(b.getAttribute('data-buy')!); log.push(`機材を買った：${PRACTICE[b.getAttribute('data-buy')!].name}`); draw(); };
     }
-    ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
   };
+  $('modal').classList.add('hidden');
   draw();
-  $('modal').classList.remove('hidden');
 }
+
+/** 全画面の紙を出す（題・ひとこと・タブ・中身・下の段）。閉じると育成のメインへ */
+function showPage(title: string, sum: string, tabs: string, body: string, foot: string, sub = '') {
+  $('pageTitle').textContent = title;
+  $('pageSum').innerHTML = sum;
+  $('pageTabs').innerHTML = tabs;
+  $('pageSub').innerHTML = sub;
+  $('pageBody').innerHTML = body;
+  $('pageFoot').innerHTML = foot ? `<span class="grow1"></span>${foot}` : '';
+  $('page').classList.remove('hidden');
+}
+($('pageClose') as HTMLButtonElement).onclick = () => { $('page').classList.add('hidden'); render(); };
 
 // ---------------- 試合（大会・練習試合） ----------------
 
@@ -546,40 +576,45 @@ function afterMatch(r: StepResult) {
 }
 
 /** 大会：この年度のトーナメント表 */
-function openCups(id?: string) {
+function openCups(id?: string, tab?: BracketTab) {
   const list = Object.values(season.tournaments).filter(Boolean) as Tournament[];
   if (!list.length) {
+    $('modal').classList.add('hidden');
     showMessages([{ text: 'この年度の大会はまだありません' }], render);
     return;
   }
   const t = list.find(x => x.def.id === id) ?? list[list.length - 1];
-  const name = (i: number) => {
-    const e = t.entries[i];
-    return `<span class="${e.own ? 'own' : ''}">${e.name}（${abilityRank(e.strength)}）</span>`;
-  };
-  const cols = t.rounds.map((round, ri) => `<div class="col"><b>${['1回戦', '2回戦', '準々決勝', '準決勝', '決勝'][ri]}</b>${round.map(b => {
-    const done = b.winner !== undefined;
-    const loser = done ? (b.winner === b.a ? b.b : b.a) : -1;
-    return `<div class="bout"><div class="${loser === b.a ? 'lost' : ''}">${name(b.a)}</div><div class="${loser === b.b ? 'lost' : ''}">${name(b.b)}</div>${done ? `<small>${b.sets}</small>` : ''}</div>`;
-  }).join('')}</div>`).join('');
-  $('modalBox').innerHTML = `<div class="choices">${list.map(x => `<button class="${x === t ? 'on' : 'off'}" data-cup="${x.def.id}">${x.def.name}</button>`).join('')}</div>
-    <div class="text" style="font-size:13px">${t.def.name}：${career.school.name} ${t.ownResult().text}${t.champion ? `／優勝 ${t.champion.name}` : ''}</div>
-    <div class="bracket">${cols}</div><div class="choices"><button id="close">閉じる</button></div>`;
-  for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-cup]'))) b.onclick = () => openCups(b.getAttribute('data-cup')!);
-  ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
-  $('modal').classList.remove('hidden');
+  const cur: BracketTab = tab ?? ownBlock(t);
+  const tabs: [BracketTab, string][] = [[0, BLOCK_NAMES[0]], [1, BLOCK_NAMES[1]], [2, BLOCK_NAMES[2]], [3, BLOCK_NAMES[3]], ['final', '決勝']];
+  $('modal').classList.add('hidden');
+  showPage(t.def.name, '',
+    tabs.map(([k, n]) => `<button class="tab ${k === cur ? 'on' : ''}" data-bt="${k}">${n}</button>`).join(''),
+    bracketSvg(t, cur), '',
+    `${list.length > 1 ? list.map(x => `<button class="pill ${x === t ? '' : 'ghost'}" data-cup="${x.def.id}">${x.def.name}</button>`).join('') : ''}
+     <span class="cupRes">${career.school.name}：${t.ownResult().text}${t.champion ? `　優勝 ${t.champion.name}` : ''}</span>`);
+  for (const b of Array.from($('pageSub').querySelectorAll<HTMLButtonElement>('button[data-cup]'))) b.onclick = () => openCups(b.getAttribute('data-cup')!);
+  for (const b of Array.from($('pageTabs').querySelectorAll<HTMLButtonElement>('button[data-bt]'))) {
+    b.onclick = () => { const v = b.getAttribute('data-bt')!; openCups(t.def.id, v === 'final' ? 'final' : (Number(v) as BracketTab)); };
+  }
 }
 
 /** 卒業生の名簿 */
-function openGraduates() {
+function openGraduates(year?: number) {
   const KEYS: TrainKey[] = ['jump', 'power', 'speed', 'technique', 'block', 'stamina'];
-  const rows = career.graduates.concat(season.graduates).map(g =>
-    `<tr><td>${g.gradYear}年目</td><td>${g.number}</td><td>${g.name}</td><td>${ROLE_NAME[g.role].slice(0, 3)}</td><td>${g.height}</td>${KEYS.map(k => `<td>${abilityRank(g.abilities[k])}${g.abilities[k]}</td>`).join('')}</tr>`).join('');
-  $('modalBox').innerHTML = `<div class="text">卒業生の名簿</div>
-    <div style="max-height:250px;overflow-y:auto"><table>${rows ? `<tr><th>卒業</th><th>番</th><th>名前</th><th>位置</th><th>身長</th>${KEYS.map(k => `<th>${ABILITY_NAME[k].slice(0, 2)}</th>`).join('')}</tr>${rows}` : '<tr><td>まだいません</td></tr>'}</table></div>
-    <div class="choices"><button id="close">閉じる</button></div>`;
-  ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
-  $('modal').classList.remove('hidden');
+  const all = career.graduates.concat(season.graduates);
+  $('modal').classList.add('hidden');
+  if (!all.length) { showPage('卒業生', '', '', '<div class="text">まだいません</div>', ''); return; }
+  // 卒業した年ごとの1画面。「前の年／次の年」で切り替える
+  const years = [...new Set(all.map(g => g.gradYear))].sort((a, b) => a - b);
+  const y = year !== undefined && years.includes(year) ? year : years[years.length - 1];
+  const i = years.indexOf(y);
+  const rows = all.filter(g => g.gradYear === y).sort((a, b) => a.number - b.number).map(g =>
+    `<tr><td>${g.number}</td><td>${g.name}</td><td>${ROLE_NAME[g.role].slice(0, 3)}</td><td>${g.height}</td>${KEYS.map(k => `<td>${abilityRank(g.abilities[k])} ${g.abilities[k]}</td>`).join('')}</tr>`).join('');
+  showPage('卒業生', `${y}年目の卒業`, '',
+    `<table class="grads"><tr><th>番</th><th>名前</th><th>位置</th><th>身長</th>${KEYS.map(k => `<th>${ABILITY_NAME[k]}</th>`).join('')}</tr>${rows}</table>`,
+    `<button class="pill ghost" id="gPrev" ${i > 0 ? '' : 'disabled'}>前の年</button><button class="pill ghost" id="gNext" ${i < years.length - 1 ? '' : 'disabled'}>次の年</button>`);
+  ($('gPrev') as HTMLButtonElement).onclick = () => openGraduates(years[i - 1]);
+  ($('gNext') as HTMLButtonElement).onclick = () => openGraduates(years[i + 1]);
 }
 
 /** メニュー：買い物・方針・大会・卒業生・セーブ・最初から */
@@ -596,8 +631,8 @@ function openMenu() {
   ($('mShop') as HTMLButtonElement).onclick = openShop;
   ($('mPolicy') as HTMLButtonElement).onclick = openPolicy;
   ($('mCups') as HTMLButtonElement).onclick = () => openCups();
-  ($('mGrads') as HTMLButtonElement).onclick = openGraduates;
-  ($('mSave') as HTMLButtonElement).onclick = openSaveMenu;
+  ($('mGrads') as HTMLButtonElement).onclick = () => openGraduates();
+  ($('mSave') as HTMLButtonElement).onclick = () => openSaveMenu();
   ($('mRename') as HTMLButtonElement).onclick = openRename;
   ($('mNew') as HTMLButtonElement).onclick = startOver;
   ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
@@ -684,31 +719,37 @@ function openRename() {
 }
 
 /** セーブの書き出し・読み込み（PCとスマホの間で移すため） */
-function openSaveMenu() {
-  $('modalBox').innerHTML = `<div class="who">書き出し</div>
-    <textarea id="exportText" readonly style="height:60px;font-size:10px">${exportSave(career)}</textarea>
-    <div class="choices"><button id="copy">コピー</button></div>
-    <div class="who">読み込み</div>
-    <textarea id="importText" style="height:50px;font-size:10px"></textarea>
-    <div id="saveMsg" class="text" style="font-size:13px"></div>
-    <div class="choices"><button id="doImport">読み込む（今のセーブに上書き）</button><button id="close">閉じる</button></div>`;
+function openSaveMenu(tab: 'out' | 'in' = 'out') {
+  const tabs = `<div class="choices" style="justify-content:flex-start"><button class="${tab === 'out' ? 'on' : 'off'}" id="tOut">書き出し</button><button class="${tab === 'in' ? 'on' : 'off'}" id="tIn">読み込み</button></div>`;
+  $('modalBox').innerHTML = tab === 'out'
+    ? `${tabs}<textarea id="exportText" readonly style="height:120px;font-size:10px">${exportSave(career)}</textarea>
+      <div id="saveMsg" class="text" style="font-size:13px"></div>
+      <div class="choices"><button id="copy">コピー</button><button id="close">閉じる</button></div>`
+    : `${tabs}<textarea id="importText" style="height:120px;font-size:10px"></textarea>
+      <div id="saveMsg" class="text" style="font-size:13px"></div>
+      <div class="choices"><button id="doImport">読み込む（今のセーブに上書き）</button><button id="close">閉じる</button></div>`;
   $('modal').classList.remove('hidden');
-  ($('copy') as HTMLButtonElement).onclick = async () => {
-    const t = ($('exportText') as HTMLTextAreaElement);
-    try { await navigator.clipboard.writeText(t.value); $('saveMsg').textContent = 'コピーしました'; } catch { t.select(); $('saveMsg').textContent = 'コピーできませんでした'; }
-  };
-  ($('doImport') as HTMLButtonElement).onclick = () => {
-    try {
-      career = importSave(($('importText') as HTMLTextAreaElement).value);
-      season = career.season;
-      log.length = 0;
-      log.push('セーブを読み込みました');
-      $('modal').classList.add('hidden');
-      render();
-    } catch (e) {
-      $('saveMsg').textContent = `読み込めませんでした：${(e as Error).message}`;
-    }
-  };
+  ($('tOut') as HTMLButtonElement).onclick = () => openSaveMenu('out');
+  ($('tIn') as HTMLButtonElement).onclick = () => openSaveMenu('in');
+  if (tab === 'out') {
+    ($('copy') as HTMLButtonElement).onclick = async () => {
+      const t = ($('exportText') as HTMLTextAreaElement);
+      try { await navigator.clipboard.writeText(t.value); $('saveMsg').textContent = 'コピーしました'; } catch { t.select(); $('saveMsg').textContent = 'コピーできませんでした'; }
+    };
+  } else {
+    ($('doImport') as HTMLButtonElement).onclick = () => {
+      try {
+        career = importSave(($('importText') as HTMLTextAreaElement).value);
+        season = career.season;
+        log.length = 0;
+        log.push('セーブを読み込みました');
+        $('modal').classList.add('hidden');
+        render();
+      } catch (e) {
+        $('saveMsg').textContent = `読み込めませんでした：${(e as Error).message}`;
+      }
+    };
+  }
   ($('close') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); render(); };
 }
 

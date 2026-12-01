@@ -121,7 +121,8 @@ export function playerRowHtml(p: Player, ctx: RowContext): string {
       case 'energy': return `<span class="c-energy"><span class="bar"><i style="width:${Math.round(p.energy)}%"></i></span><small>${Math.round(p.energy)}</small></span>`;
       case 'practice': return `<span class="c-practice">${p.retired ? '<span class="retired">引退</span>'
         : ctx.practiceButton ? `<button class="pbtn" data-pr="${p.id}">${ctx.practice ?? ''}</button>` : `<small>${ctx.practice ?? ''}</small>`}</span>`;
-      case 'traits': return `<span class="c-traits">${mainTraitsHtml(p)}</span>`;
+      // 試合前・停止・相手の一覧は横幅が狭いので1つまで（全部は詳細で見る）
+      case 'traits': return `<span class="c-traits">${mainTraitsHtml(p, ctx.mode === 'grow' ? 2 : 1)}</span>`;
       case 'tired': return `<span class="c-tired">${ctx.tired ?? ''}</span>`;
     }
   };
@@ -141,12 +142,15 @@ export function playerDetailHtml(p: Player, ctx: RowContext): string {
     <div class="pd-head"><b class="pd-no">${p.number}</b><b class="pd-name">${p.name}</b>
       <span>${ROLE_NAME[role]}</span>${ctx.year !== undefined ? `<span>${gradeOf(p, ctx.year)}年</span>` : ''}
       <span>${p.height}cm</span><span>${p.hand === 'left' ? '左利き' : '右利き'}</span>${conditionHtml(p.condition)}${p.retired ? '<span class="retired">引退</span>' : ''}</div>
+    <div class="pd-cols"><div class="pd-col">
     <div class="pd-sec"><div class="pd-abil">${ABILITY_KEYS.map(k => `<div><span class="lbl">${ABILITY_NAME[k]}</span>${abilityHtml(p[k])}</div>`).join('')}</div></div>
     <div class="pd-sec"><span class="lbl">適性</span><span class="pd-apt">${roles.map(r => `<span>${ROLE_SHORT[r]}${aptMarkHtml(p.aptitude[r])}</span>`).join('')}</span></div>
+    </div><div class="pd-col">
     <div class="pd-sec"><div class="lbl">特能</div><div class="pd-traits">${traits.length ? traits.map(traitChip).join('') : '<span class="none">なし</span>'}</div></div>
     ${grow ? `<div class="pd-sec"><span class="lbl">体力</span><span class="bar"><i style="width:${Math.round(p.energy)}%"></i></span> ${Math.round(p.energy)}　<span class="lbl">練習指示</span>${ctx.practice ?? ''}${p.efficiency ? `　<span class="eff ${p.efficiency.mul > 1 ? 'up' : 'down'}">練習効率${p.efficiency.mul > 1 ? 'アップ' : 'ダウン'} あと${p.efficiency.left}回</span>` : ''}</div>` : ''}
     ${ctx.tired ? `<div class="pd-sec">${ctx.tired}</div>` : ''}
     <div class="pd-sec"><span class="lbl">通算</span>${st.matches}試合・${st.sets}セット・スパイク得点 ${st.kills}・ブロック得点 ${st.blockPoints}・サービスエース ${st.aces}</div>
+    </div></div>
   </div>`;
 }
 

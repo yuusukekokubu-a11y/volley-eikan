@@ -93,3 +93,20 @@
 #stop .trow .label, #stop .brow .label { width: 5em; font-family: var(--hand); font-size: 15px; opacity: 1; }
 #stop .prow.sel { background: var(--wb-hl); opacity: 1; }
 #stopHead .hs small { font-size: 13px; font-weight: 700; color: var(--wb-sub); }
+/* スクロールしないように詰める。右の一覧はタブ（見出しの右）と「次へ」（下の段の右） */
+#stop .bench-board { inset: 6px 14px 6px 12px; padding: 4px 12px 6px; gap: 2px; }
+#stopHead { min-height: 40px; align-items: center; }
+#stop .btabs { display: flex; gap: 4px; }
+#stop .btab { min-height: 40px; padding: 0 14px; border: none; background: transparent; font-family: var(--hand); font-size: 16px; color: var(--wb-sub); border-bottom: 3px solid transparent; }
+#stop .btab.on { color: var(--wb-ink); border-bottom-color: var(--wb-red); }
+#stop #stopRight { overflow: hidden; min-height: 0; }
+#stop #stopMain { min-height: 0; }
+#stop #stopLeft { overflow: hidden; }
+#stop .bcourt { min-height: 140px; max-height: 196px; }
+#stop #stopButtons button.next { order: 8; margin-left: auto; }
+#stop #stopButtons button.next ~ button.go { margin-left: 0; }
+#stop .results b { font-size: 15px; }
+#stopHead { min-height: 36px; }
+#stop .btab { min-height: 36px; }
+#stop #stopButtons button { margin: 0 2px; }
+#stop .bench-board { inset: 5px 14px 5px 12px; }

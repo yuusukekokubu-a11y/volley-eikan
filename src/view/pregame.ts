@@ -4,18 +4,18 @@
 
 import { SQUAD_LIMIT } from '../grow/constants';
 import { buildLineup, planOf, replaceLibero, replaceStarter, rotateLineup, swapSlots, type Lineup } from '../grow/lineup';
-import { schoolRankName, rankName } from '../grow/reputation';
+import { schoolRankName } from '../grow/reputation';
 import { checkRegistration, isLibero } from '../grow/school';
 import type { Season } from '../grow/season';
 import { aceOf } from '../sim/manager';
 import { TRAITS } from '../sim/traits';
 import type { Player, Tactics } from '../sim/types';
-import { abilityRank, TACTIC_NAME, TACTIC_OPTS } from './common';
-import { bindRows, playerRowHtml, rowHeadHtml, ROLE_SHORT, showPlayerDetail, type RowContext } from './parts/player';
+import { abilityRank, nextHtml, ROW_H, ROW_HEAD_H, TACTIC_NAME, TACTIC_OPTS } from './common';
+import { bestRole, bindRows, playerRowHtml, rowHeadHtml, ROLE_SHORT, showPlayerDetail, type RowContext } from './parts/player';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-type Tab = 'squad' | 'tactics' | 'opp';
+type Tab = 'squad' | 'reg' | 'tactics' | 'opp' | 'scout';
 type Pick = { kind: 'slot'; i: number } | { kind: 'libero' } | null;
 export type Show = 'result' | 'watch';
 
@@ -42,7 +42,10 @@ export function openPregame(h: PregameHooks) {
   let tactics: Tactics = { ...s.matchPlan.tactics };
   let lineup: Lineup | null = null;
   let tab: Tab = 'squad';
+  /** 選手タブのページ：0はコートの6人とリベロ、1から控え */
+  let page = 0;
   let pick: Pick = null;
+  const hasScout = s.managerSkills.some(x => x.id === 'dataBunseki');
   const opp = s.opponentLineup();
 
   /** 登録が変わったら並びを作り直す（今の並びの選手がそろっていればそのまま） */
@@ -96,6 +99,8 @@ export function openPregame(h: PregameHooks) {
     const a = pick;
     if (!a || JSON.stringify(a) === JSON.stringify(p)) {
       pick = a ? null : p;
+      // 選んだら、入れられる控えのページを開く
+      if (pick && lineup.bench.length) { tab = 'squad'; if (page === 0) page = 1; }
     } else if (a.kind === 'slot' && p.kind === 'slot') {
       lineup = swapSlots(lineup, a.i, p.i);
       pick = null;
@@ -118,34 +123,38 @@ export function openPregame(h: PregameHooks) {
     const isLib = t?.libero?.id === p.id;
     const inReg = reg.includes(p.id);
     const benchCand = !!pick && !!lineup?.bench.some(b => b.id === p.id);
-    let where = i >= 0 ? `コート${i + 1}` : isLib ? 'リベロ' : inReg ? '控え' : '登録外';
-    // 大会の登録（1試合目の前だけ）：控えと登録外は押すと入れ替わる
-    if (pm.limit && !locked && i < 0 && !isLib) where = `<button class="regt ${inReg ? 'on' : ''}" data-reg="${p.id}">${where}</button>`;
+    const where = i >= 0 ? `コート${i + 1}` : isLib ? 'リベロ' : inReg ? '控え' : '登録外';
     return { mode: 'pregame', where, role: i >= 0 ? t!.rotation[i].role : isLib ? 'L' : undefined, year: s.year, selected: benchCand, dim: !inReg };
   };
 
+  /** 選手タブ：1ページ目はコートの6人とリベロ、「次へ」で控え（入る行の数ずつ） */
+  const benchPer = () => Math.max(1, Math.floor(($('pgPane').clientHeight - ROW_HEAD_H) / ROW_H));
+  const squadPages = () => 1 + Math.ceil((lineup?.bench.length ?? 0) / benchPer());
   const squadPane = () => {
     const t = lineup?.team;
-    const order = (p: Player) => {
-      const i = t ? t.rotation.findIndex(x => x.player.id === p.id) : -1;
-      if (i >= 0) return i;
-      if (t?.libero?.id === p.id) return 6;
-      return reg.includes(p.id) ? 10 + p.number / 100 : 20 + p.number / 100;
-    };
-    const ps = [...all].sort((a, b) => order(a) - order(b));
+    let ps: Player[];
+    if (page === 0 || !lineup) ps = t ? [...t.rotation.map(x => x.player), ...(t.libero ? [t.libero] : [])] : [];
+    else {
+      const per = benchPer();
+      ps = [...lineup.bench].sort((a, b) => a.number - b.number).slice((page - 1) * per, page * per);
+    }
+    return `<div class="plist">${rowHeadHtml('pregame')}${ps.map(p => playerRowHtml(p, ownCtx(p))).join('')}</div>`;
+  };
+
+  /** 登録タブ（大会の1試合目の前だけ）：部員全員の札。押すと登録に出し入れ */
+  const regPane = () => {
     const libs = all.filter(p => reg.includes(p.id) && isLibero(p)).length;
     const over = (bad: boolean, txt: string) => (bad ? `<b class="bad">${txt}</b>` : txt);
-    const head = pm.limit
-      ? `<div class="pgSum">登録 ${over(reg.length > SQUAD_LIMIT.size || reg.length < 6, `${reg.length}/${SQUAD_LIMIT.size}人`)}（リベロ ${over(libs > SQUAD_LIMIT.libero, `${libs}/${SQUAD_LIMIT.libero}人`)}）${locked ? '　登録済み' : ''}</div>`
-      : '';
-    return `${head}<div class="plist">${rowHeadHtml('pregame')}${ps.map(p => playerRowHtml(p, ownCtx(p))).join('')}</div>`;
+    const ps = [...all].sort((a, b) => a.number - b.number);
+    return `<div class="pgSum">登録 ${over(reg.length > SQUAD_LIMIT.size || reg.length < 6, `${reg.length}/${SQUAD_LIMIT.size}人`)}（リベロ ${over(libs > SQUAD_LIMIT.libero, `${libs}/${SQUAD_LIMIT.libero}人`)}）</div>
+      <div class="regGrid">${ps.map(p => `<button class="regc ${reg.includes(p.id) ? 'on' : ''}" data-reg="${p.id}"><b>${p.number}</b> ${p.name}<small>${ROLE_SHORT[bestRole(p)]}</small></button>`).join('')}</div>`;
   };
 
   const tacticsPane = () => TACTIC_OPTS.map(o =>
     `<div class="trow"><span class="tl">${o.label}</span>${o.items.map(([v, n]) =>
       `<button class="pill ${tactics[o.key] === v ? 'on' : 'ghost'}" data-k="${o.key}" data-v="${v}">${n}</button>`).join('')}</div>`).join('');
 
-  const oppPane = () => {
+  const oppPane = (which: 'opp' | 'scout') => {
     const ot = opp.team;
     const main = [...ot.rotation.map(x => x.player), ...(ot.libero ? [ot.libero] : [])];
     const ctx = (p: Player): RowContext => {
@@ -154,31 +163,37 @@ export function openPregame(h: PregameHooks) {
     };
     // 監督特能「データ分析」：相手の方針・エース・選手の傾向（緑の特能）
     let scout = '';
-    if (s.managerSkills.some(x => x.id === 'dataBunseki')) {
+    if (hasScout) {
       const ace = aceOf(ot);
       const styles = main.flatMap(p => {
         const names = p.traits.map(id => TRAITS[id]).filter(d => d?.kind === 'style').map(d => d!.name);
         return names.length ? [`${p.number}番 ${names.join('・')}`] : [];
       });
-      scout = `<div class="scout"><b>データ分析</b>　攻撃 ${TACTIC_NAME[ot.tactics.attack]}・ブロック ${TACTIC_NAME[ot.tactics.block]}・レシーブ ${TACTIC_NAME[ot.tactics.receive]}　エース ${ace ? `${ace.number}番` : '－'}<br>${styles.join('／') || '目立った傾向なし'}</div>`;
+      scout = `<div class="scoutBox"><div class="srow"><span class="sl">方針</span>攻撃 ${TACTIC_NAME[ot.tactics.attack]}・ブロック ${TACTIC_NAME[ot.tactics.block]}・レシーブ ${TACTIC_NAME[ot.tactics.receive]}</div>
+        <div class="srow"><span class="sl">エース</span>${ace ? `${ace.number}番 ${ace.name}` : '－'}</div>
+        <div class="srow"><span class="sl">選手の傾向</span><span>${styles.join('<br>') || '目立った傾向なし'}</span></div></div>`;
     }
-    return `<div class="pgSum">${pm.opponent.name}　評判 ${schoolRankName(pm.opponent.strength)}・強さ ${abilityRank(pm.opponent.strength)} ${Math.round(pm.opponent.strength)}</div>
-      ${scout}<div class="plist">${rowHeadHtml('opponent')}${main.map(p => playerRowHtml(p, ctx(p))).join('')}</div>`;
+    if (which === 'scout') return scout;
+    return `<div class="plist">${rowHeadHtml('opponent')}${main.map(p => playerRowHtml(p, ctx(p))).join('')}</div>`;
   };
 
   const draw = () => {
     $('pgTitle').textContent = pm.title;
-    $('pgVs').textContent = `${h.schoolName}（${rankName(s.reputation.points)}）　対　${pm.opponent.name}`;
+    $('pgVs').innerHTML = `${h.schoolName}　対　${pm.opponent.name} <small>${schoolRankName(pm.opponent.strength)}・${abilityRank(pm.opponent.strength)} ${Math.round(pm.opponent.strength)}</small>`;
     $('pgBest').textContent = `${pm.bestOf}セットマッチ`;
     drawCourt();
-    const tabs: [Tab, string][] = [['squad', 'スタメン'], ['tactics', '作戦'], ['opp', '相手']];
+    const tabs: [Tab, string][] = [['squad', '選手'], ...(pm.limit && !locked ? [['reg', '登録'] as [Tab, string]] : []), ['tactics', '作戦'], ['opp', '相手'], ...(hasScout ? [['scout', '傾向'] as [Tab, string]] : [])];
     $('pgTabs').innerHTML = tabs.map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('');
     for (const b of Array.from($('pgTabs').querySelectorAll<HTMLButtonElement>('button[data-tab]'))) {
-      b.onclick = () => { tab = b.getAttribute('data-tab') as Tab; draw(); };
+      b.onclick = () => { tab = b.getAttribute('data-tab') as Tab; page = 0; draw(); };
     }
     const pane = $('pgPane');
-    pane.innerHTML = tab === 'squad' ? squadPane() : tab === 'tactics' ? tacticsPane() : oppPane();
-    if (tab === 'squad') {
+    if (tab === 'squad') page %= squadPages();
+    pane.innerHTML = tab === 'squad' ? squadPane() : tab === 'reg' ? regPane() : tab === 'tactics' ? tacticsPane() : oppPane(tab === 'scout' ? 'scout' : 'opp');
+    $('pgNext').innerHTML = tab === 'squad' ? nextHtml(page, squadPages()) : '';
+    const nb = $('pgNext').querySelector<HTMLButtonElement>('button[data-next]');
+    if (nb) nb.onclick = () => { page = (page + 1) % squadPages(); draw(); };
+    if (tab === 'reg') {
       for (const b of Array.from(pane.querySelectorAll<HTMLButtonElement>('button[data-reg]'))) {
         b.onclick = () => {
           const id = b.getAttribute('data-reg')!;
@@ -187,6 +202,8 @@ export function openPregame(h: PregameHooks) {
           draw();
         };
       }
+    }
+    if (tab === 'squad') {
       bindRows(pane, id => {
         if (tapBench(id)) return;
         // コートの選手の行は、マグネットを押したのと同じ

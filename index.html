@@ -48,20 +48,31 @@
       <div id="squadSheet" class="sheet hidden">
         <div class="board">
           <div class="smudge" aria-hidden="true"><i class="erase e1"></i><i class="erase e2"></i><i class="streak s1"></i><i class="dust"></i></div>
-          <div class="sheetHead"><span class="h">部員名簿</span><span id="squadSum" class="sum"></span><span id="squadNote" class="note"></span><span class="grow1"></span><button id="squadClose" class="pill">閉じる</button></div>
-          <div class="sheetBody"><div id="squad" class="plist"></div></div>
+          <div class="sheetHead"><span class="h">部員名簿</span><span id="squadSum" class="sum"></span><span id="squadNote" class="note"></span><span class="grow1"></span><span id="squadTabs" class="tabs"></span><button id="squadClose" class="pill">閉じる</button></div>
+          <div id="squadBody" class="sheetBody"><div id="squad" class="plist"></div></div>
+          <div class="sheetFoot"><span class="grow1"></span><span id="squadNext"></span></div>
+        </div>
+      </div>
+      <!-- 全画面の紙（大会の山・買い物・卒業生）：タブと「次へ」で分け、スクロールしない -->
+      <div id="page" class="sheet hidden">
+        <div class="board">
+          <div class="smudge" aria-hidden="true"><i class="erase e1"></i><i class="streak s1"></i><i class="dust"></i></div>
+          <div class="sheetHead"><span id="pageTitle" class="h"></span><span id="pageSum" class="sum"></span><span class="grow1"></span><span id="pageTabs" class="tabs"></span><button id="pageClose" class="pill">閉じる</button></div>
+          <div id="pageSub" class="pageSub"></div>
+          <div id="pageBody" class="sheetBody"></div>
+          <div id="pageFoot" class="sheetFoot"></div>
         </div>
       </div>
       <!-- 試合前：部室の壁のホワイトボード（作戦ボードにマグネットで選手を並べる） -->
       <div id="pregame" class="sheet pregame hidden">
         <div class="board">
           <div class="smudge" aria-hidden="true"><i class="erase e1"></i><i class="streak s1"></i><i class="dust"></i></div>
-          <div class="sheetHead"><span id="pgTitle" class="h"></span><span id="pgVs" class="sum"></span><span class="grow1"></span><span id="pgBest" class="note"></span></div>
+          <div class="sheetHead"><span id="pgTitle" class="h"></span><span id="pgVs" class="sum"></span><span class="grow1"></span><span id="pgTabs" class="tabs"></span></div>
           <div class="pgBody">
             <div id="pgCourt" class="pgCourt"></div>
-            <div class="pgSide"><div id="pgTabs" class="tabs"></div><div id="pgPane" class="pgPane"></div></div>
+            <div class="pgSide"><div id="pgPane" class="pgPane"></div></div>
           </div>
-          <div class="pgFoot"><span class="grow1"></span><span id="pgShow" class="seg"></span><button id="pgStart" class="pill red">試合開始</button></div>
+          <div class="pgFoot"><span id="pgBest" class="note"></span><span class="grow1"></span><span id="pgNext"></span><span id="pgShow" class="seg"></span><button id="pgStart" class="pill red">試合開始</button></div>
         </div>
       </div>
       <!-- タイトル -->

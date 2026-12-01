@@ -51,3 +51,17 @@ export const MOTION = {
   /** 指を離してから、この間に次に押せば連打として速いまま */
   tapKeepMs: 350,
 };
+
+/** 一覧の1行と見出しの行の高さ（parts.css と同じ値）。入る行の数を数えるのに使う */
+export const ROW_H = 36;
+export const ROW_HEAD_H = 22;
+
+/** 入れ物の高さに入る行の数（見出しの行を除く） */
+export function rowsThatFit(el: HTMLElement, reserve = 0): number {
+  return Math.max(1, Math.floor((el.clientHeight - ROW_HEAD_H - reserve) / ROW_H));
+}
+
+/** 「次へ」（右下）。1ページに収まる時は出さない。最後まで行ったら最初に戻る */
+export function nextHtml(page: number, pages: number, attr = 'data-next'): string {
+  return pages > 1 ? `<button class="pill ghost nextBtn" ${attr}>次へ（${page + 1}/${pages}）</button>` : '';
+}

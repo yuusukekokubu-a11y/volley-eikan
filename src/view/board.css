@@ -125,7 +125,7 @@ button:disabled { cursor: default; }
 .sheet .board { gap: 4px; padding: 6px 12px 8px; }
 .sheetHead { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .sheetHead .sum { font-family: var(--maru); font-weight: 700; font-size: 14px; }
-.sheetBody { position: relative; flex: 1; overflow: auto; }
+.sheetBody { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .sheet .prow { background: transparent; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.22); }
 .sheet .prow.head { position: sticky; top: 0; z-index: 2; background: var(--wb-board); border-bottom: 2px solid var(--wb-ink); font-family: var(--hand); font-size: 12px; opacity: 1; color: var(--wb-sub); }
 .sheet .prow:not(.head):active { background: var(--wb-hl); }
@@ -227,9 +227,9 @@ button:disabled { cursor: default; }
 .tabs { display: flex; gap: 6px; }
 .tab { min-height: 40px; padding: 0 16px; border: none; background: transparent; font-size: 16px; color: var(--wb-sub); border-bottom: 3px solid transparent; }
 .tab.on { color: var(--wb-ink); border-bottom-color: var(--wb-red); }
-.pgPane { flex: 1; min-height: 0; overflow: auto; font-family: var(--maru); }
+.pgPane { flex: 1; min-height: 0; overflow: hidden; font-family: var(--maru); }
 .pgPane .prow { background: transparent; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.22); }
-.pgPane .prow.head { position: sticky; top: 0; z-index: 2; background: var(--wb-board); border-bottom: 2px solid var(--wb-ink); font-family: var(--hand); font-size: 12px; opacity: 1; color: var(--wb-sub); }
+.pgPane .prow.head { background: var(--wb-board); border-bottom: 2px solid var(--wb-ink); font-family: var(--hand); font-size: 12px; opacity: 1; color: var(--wb-sub); }
 .pgPane .prow.sel { background: var(--wb-hl); }
 .pgPane .prow .c-where { width: 52px; }
 .regt { min-height: 32px; width: 50px; padding: 0; border-radius: 16px; border: 2px solid var(--wb-ink); background: #fff; font-family: var(--maru); font-size: 11px; font-weight: 700; }
@@ -257,3 +257,59 @@ button:disabled { cursor: default; }
 @keyframes cardIn { from { transform: translateY(-40px) rotate(-7deg) scale(1.06); opacity: 0; } }
 .card.enter .clip { animation: clipIn var(--mo-card, 0.34s) calc(var(--mo-card, 0.34s) * 0.55) ease-out both; }
 @keyframes clipIn { from { transform: scale(1.8); opacity: 0; } }
+
+/* ---------- スクロールしない画面：タブと「次へ」 ---------- */
+.sheetFoot { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.sheetFoot:empty { display: none; }
+.nextBtn { min-height: 40px; }
+.pageSub { position: relative; display: flex; gap: 6px; flex-wrap: wrap; }
+.pageSub:empty { display: none; }
+.sheetHead .tabs .tab { min-height: 40px; padding: 0 12px; font-size: 15px; }
+#page .plist, #squad { min-width: 0; }
+/* 大会の山（線つき） */
+.bracketSvg { display: block; width: 100%; height: 100%; font-family: var(--maru); }
+.bracketSvg .ln { stroke: rgba(28, 34, 48, 0.35); stroke-width: 1.5; }
+.bracketSvg .ln.lost { stroke: rgba(28, 34, 48, 0.18); }
+.bracketSvg .ln.won { stroke: var(--wb-ink); stroke-width: 3; }
+.bracketSvg .ln.own { stroke: var(--wb-red); stroke-width: 3.5; }
+.bracketSvg .nm { font-size: 15px; fill: var(--wb-ink); }
+.bracketSvg .nm.own { fill: var(--wb-red); font-weight: 900; }
+.bracketSvg .nm.lost { fill: rgba(28, 34, 48, 0.4); }
+.bracketSvg .sets { font-size: 11px; fill: var(--wb-sub); }
+.bracketSvg .champ { font-family: var(--hand); font-size: 15px; fill: var(--wb-ink); }
+.bracketSvg .champ.own { fill: var(--wb-red); }
+/* 買い物：能力ごとに1行 × 下位・上位 */
+.shop { display: grid; grid-template-columns: 90px 1fr 1fr; gap: 4px 10px; align-items: center; font-family: var(--maru); font-size: 13px; }
+.shop .ab { font-family: var(--hand); font-size: 15px; width: auto; }
+.shop .it { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.2); }
+.shop .it .pr { color: var(--wb-sub); }
+.shop .it button { margin-left: auto; min-height: 36px; padding: 0 14px; border-radius: 18px; border: none; background: var(--wb-ink); color: #fff; font-family: var(--maru); font-weight: 700; }
+.shop .it .own { margin-left: auto; color: var(--wb-green); font-weight: 700; }
+.shop .hd { font-family: var(--hand); color: var(--wb-sub); font-size: 13px; }
+/* 卒業生 */
+.grads { width: 100%; border-collapse: collapse; font-family: var(--maru); font-size: 13px; }
+.grads th { font-family: var(--hand); font-weight: 400; color: var(--wb-sub); text-align: left; border-bottom: 2px solid var(--wb-ink); padding: 2px 6px; }
+.grads td { height: 30px; padding: 0 6px; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.2); white-space: nowrap; }
+/* 試合前：スクロールしないように詰める（タブは見出しの段に） */
+.sheet.pregame { padding: 4px; }
+.pregame .board { padding: 4px 12px 6px; gap: 2px; }
+.pregame .sheetHead { min-height: 40px; }
+.pregame .sheetHead .sum small { font-size: 12px; color: var(--wb-sub); font-weight: 500; }
+.pregame .pgFoot { min-height: 46px; }
+.pregame .pgCourt { width: 240px; }
+.pgPane .plist { min-width: 0; }
+.pgPane .prow .c-traits { min-width: 0; }
+.regGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.regc { min-height: 40px; padding: 0 6px; border-radius: 6px; border: 2px solid var(--wb-ink); background: #fff; font-family: var(--maru); font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
+.regc small { margin-left: auto; color: var(--wb-sub); font-size: 10px; }
+.regc.on { background: var(--wb-ink); color: #fff; }
+.regc.on small { color: rgba(255, 255, 255, 0.7); }
+.scoutBox { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.scoutBox .srow { display: flex; gap: 10px; padding: 8px 2px; border-bottom: 1.5px dashed rgba(28, 34, 48, 0.22); }
+.scoutBox .sl { width: 90px; flex: 0 0 auto; font-family: var(--hand); color: var(--wb-sub); }
+.sheetHead .tabs .tab { white-space: nowrap; padding: 0 9px; }
+.pageSub { align-items: center; }
+.pageSub .pill { min-height: 36px; }
+.cupRes { font-family: var(--maru); font-size: 14px; font-weight: 700; }
+.bracketSvg .nm.own.lost { fill: rgba(214, 58, 48, 0.55); }
