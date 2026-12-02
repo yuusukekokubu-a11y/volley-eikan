@@ -110,3 +110,13 @@
 #stop .btab { min-height: 36px; }
 #stop #stopButtons button { margin: 0 2px; }
 #stop .bench-board { inset: 5px 14px 5px 12px; }
+
+/* マグネットに顔：丸い顔のアイコンにチームの色の輪、右下に背番号 */
+#stop .bm .dot { position: relative; }
+#stop .bm.hasFace .dot { background: #fff; box-shadow: 0 0 0 3px #d63a30, 0 2px 4px rgba(0, 0, 0, 0.35); }
+#stop .bm .dot img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+#stop .bm.hasFace .dot .num { position: absolute; right: -9px; bottom: -6px; min-width: 18px; height: 18px; padding: 0 3px; border-radius: 9px; background: #d63a30; color: #fff;
+  font-size: 11px; line-height: 18px; text-align: center; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+#stop .bm.lib.hasFace .dot { box-shadow: 0 0 0 3px #f4c430, 0 2px 4px rgba(0, 0, 0, 0.35); }
+#stop .bm.lib.hasFace .dot .num { background: #f4c430; color: #1c2230; }
+#stop .bm.hasFace .dot { width: 34px; height: 34px; }

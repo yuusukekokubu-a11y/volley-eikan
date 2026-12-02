@@ -2,10 +2,10 @@
 // 手札から進行カードを選んで進む（1回目で選ぶと止まるマスが光り、2回目で進む）。止まったマスのパネル・イベントの結果を出す。
 // 部員の一覧は「部員」で全画面に切り替える。買い物・方針・大会・卒業生・セーブ・最初からは「メニュー」に。
 
-import { playerFace } from './faceIcon';
+import { faceIconUrl, playerFace } from './faceIcon';
 import { FIXED_EVENTS, MONEY } from '../grow/constants';
 import { EQUIPMENT } from '../grow/practice';
-import { abilityRank, MOTION, nextHtml, rowsThatFit } from './common';
+import { abilityRank, MOTION, nextHtml, rowsThatFit, TEAM_COLOR } from './common';
 import { bindRows, playerRowHtml, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { REPUTATION } from '../grow/constants';
 import { POLICY, PRACTICE, type TeamPolicy } from '../grow/cards';
@@ -392,15 +392,19 @@ function showMessages(list: Message[], then: () => void) {
 
 /** 分かれ道：どちらの道を通るか（それぞれの道の先のマスを見せる） */
 function openBranch() {
-  const ahead = season.ahead(6).filter(d => d.lanes.length === 2);
-  const lane = (i: 0 | 1) => `<div style="display:flex;gap:10px;align-items:center"><b style="width:60px;font-size:13px">${i === 0 ? '上の道' : '下の道'}</b>${ahead.map(d =>
-    `<div style="display:flex;flex-direction:column;align-items:center;gap:2px"><small>${d.month}/${d.day}</small>${magnet(d.lanes[i], '')}<small style="font-size:10px">${panelLabel(d.lanes[i])}</small></div>`).join('')}</div>`;
-  $('modalBox').innerHTML = `<div class="who">分かれ道</div><div class="text">どちらの道を通りますか</div>
-    ${lane(0)}${lane(1)}
-    <div class="choices"><button id="lane0">上の道</button><button id="lane1">下の道</button></div>`;
+  const o = season.branchOffer!;
+  const NAMES = ['上の道', '真ん中の道', '下の道'];
+  const road = (i: number) => `<div style="display:flex;gap:10px;align-items:center"><b style="width:84px;font-size:13px">${NAMES[i] ?? `${i + 1}本目`}</b>${o.roads[i].map((p, k) => {
+    const d = season.board[o.start + k];
+    return `<div style="display:flex;flex-direction:column;align-items:center;gap:2px"><small>${d.month}/${d.day}</small>${magnet(p, '')}<small style="font-size:10px">${panelLabel(p)}</small></div>`;
+  }).join('')}</div>`;
+  $('modalBox').innerHTML = `<div class="who">分かれ道</div><div class="text">どの道を通りますか</div>
+    ${o.roads.map((_, i) => road(i)).join('')}
+    <div class="choices">${o.roads.map((_, i) => `<button data-lane="${i}">${NAMES[i] ?? `${i + 1}本目`}</button>`).join('')}</div>`;
   $('modal').classList.remove('hidden');
-  ($('lane0') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); void act(() => season.chooseBranch(0)); };
-  ($('lane1') as HTMLButtonElement).onclick = () => { $('modal').classList.add('hidden'); void act(() => season.chooseBranch(1)); };
+  for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-lane]'))) {
+    b.onclick = () => { $('modal').classList.add('hidden'); log.push(`分かれ道：${b.textContent}`); after(season.chooseBranch(Number(b.dataset.lane))); };
+  }
 }
 
 const LEVEL_NAME: Record<MatchOpponent['level'], string> = { above: '格上', equal: '同格', below: '格下' };
@@ -464,7 +468,9 @@ function openSkillOffer() {
 function openEvent() {
   const ev = season.pending!;
   const choices = ev.def.choices ?? [];
-  const who = ev.def.speaker === 'manager' ? `<div class="who">${leadManager(season.staff)?.name ?? 'マネージャー'}</div>` : '';
+  // 特訓の2段目は、選んだ選手の名前を出して、挑戦する特能を選ぶ
+  const who = ev.def.special === 'trainingTrait' ? `<div class="who">${season.squad.players.find(p => p.id === ev.groupIds?.[0])?.name ?? ''}</div>`
+    : ev.def.speaker === 'manager' ? `<div class="who">${leadManager(season.staff)?.name ?? 'マネージャー'}</div>` : '';
   $('modalBox').innerHTML = `${who}<div class="text">${ev.text}</div><div class="choices" id="choices"></div>`;
   choices.forEach((c, i) => {
     const b = document.createElement('button');
@@ -473,6 +479,8 @@ function openEvent() {
       $('modal').classList.add('hidden');
       log.push(c.label);
       season.choose(i);
+      // 特訓の1段目：続けて2段目（挑戦する特能）を出す
+      if (season.pending?.def.special === 'trainingTrait') { openEvent(); return; }
       // 選んだ後の文章（特訓の結果など）を出してから次へ
       showMessages(season.takeMessages(), () => { nextModal(); render(); });
       render();
@@ -604,9 +612,9 @@ function openGraduates(year?: number) {
   const y = year !== undefined && years.includes(year) ? year : years[years.length - 1];
   const i = years.indexOf(y);
   const rows = all.filter(g => g.gradYear === y).sort((a, b) => a.number - b.number).map(g =>
-    `<tr><td>${g.number}</td><td>${g.name}</td><td>${ROLE_NAME[g.role].slice(0, 3)}</td><td>${g.height}</td>${KEYS.map(k => `<td>${abilityRank(g.abilities[k])} ${g.abilities[k]}</td>`).join('')}</tr>`).join('');
+    `<tr><td>${g.look ? `<img class="gface" src="${faceIconUrl(g.look, season.gender, TEAM_COLOR.A.main)}" alt="">` : ''}</td><td>${g.number}</td><td>${g.name}</td><td>${ROLE_NAME[g.role].slice(0, 3)}</td><td>${g.height}</td>${KEYS.map(k => `<td>${abilityRank(g.abilities[k])} ${g.abilities[k]}</td>`).join('')}</tr>`).join('');
   showPage('卒業生', `${y}年目の卒業`, '',
-    `<table class="grads"><tr><th>番</th><th>名前</th><th>位置</th><th>身長</th>${KEYS.map(k => `<th>${ABILITY_NAME[k]}</th>`).join('')}</tr>${rows}</table>`,
+    `<table class="grads"><tr><th></th><th>番</th><th>名前</th><th>位置</th><th>身長</th>${KEYS.map(k => `<th>${ABILITY_NAME[k]}</th>`).join('')}</tr>${rows}</table>`,
     `<button class="pill ghost" id="gPrev" ${i > 0 ? '' : 'disabled'}>前の年</button><button class="pill ghost" id="gNext" ${i < years.length - 1 ? '' : 'disabled'}>次の年</button>`);
   ($('gPrev') as HTMLButtonElement).onclick = () => openGraduates(years[i - 1]);
   ($('gNext') as HTMLButtonElement).onclick = () => openGraduates(years[i + 1]);

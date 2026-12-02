@@ -103,7 +103,7 @@ describe('パネルのイベント第1弾', () => {
     expect(p.energy).toBe(100 - EVENT_AMOUNTS.energyDown);
   });
 
-  it('特訓：3人から1人を選ぶ。信頼が上がり、成功すると特能、どちらでも練習効率アップ', () => {
+  it('特訓：3人から1人を選び、その選手が挑戦する特能を3つから選ぶ。信頼が上がり、成功すると特能、どちらでも練習効率アップ', () => {
     let success = 0, fail = 0;
     for (let seed = 1; seed <= 40 && !(success && fail); seed++) {
       const sq = squad(seed);
@@ -120,7 +120,16 @@ describe('パネルのイベント第1弾', () => {
       const p = sq.players.find(x => x.id === s.pending!.groupIds![1])!;
       const trust = p.trust, traits = p.traits.length;
       s.choose(1);
+      // 2段目：その選手が挑戦する特能を、候補（3つ。持っていない青特能）から選ぶ。結果はまだ出ない
+      expect(s.pending!.def.special).toBe('trainingTrait');
+      expect(s.pending!.groupIds).toEqual([p.id]);
+      const cands = s.pending!.traitIds!;
+      expect(cands.length).toBe(3);
+      expect(cands.every(id => !p.traits.includes(id))).toBe(true);
+      expect(p.trust).toBe(trust);
+      s.choose(2);
       const msg = s.takeMessages().map(m => m.text).join();
+      if (p.traits.length > traits) expect(p.traits[p.traits.length - 1]).toBe(cands[2]);
       expect(p.trust).toBeGreaterThan(Math.min(99, trust));
       expect(p.efficiency!.mul).toBeGreaterThan(1);
       if (p.traits.length > traits) { success++; expect(msg).toMatch(/を身につけた！$/); } else { fail++; expect(msg).toContain('惜しくも身につけられなかった'); }

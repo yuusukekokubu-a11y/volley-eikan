@@ -65,34 +65,39 @@ function colorPanel(rng: Rng, noGreen = false, ob = false): Panel {
   return { kind };
 }
 
-/** 1年分の盤面。ob：OBパネルを置く（卒業生がいる年） */
+/** 1年分の盤面（1本の道）。ob：OBパネルを置く（卒業生がいる年）。
+ * 分岐パネルは、ちょうど止まった時だけその先が分かれる（分かれた道は止まった時に作る：branchRoads） */
 export function makeBoard(seed: number, opts: { ob?: boolean } = {}): BoardDay[] {
   const ob = !!opts.ob;
   const rng = new Rng(seed * 97 + 5);
   const fixed = new Map(FIXED_EVENTS.map(f => [indexOf(f.month, f.day), f.id]));
   const days: BoardDay[] = [];
-  let branchLeft = 0;
   for (let i = 0; i < DAYS_IN_YEAR; i++) {
     const { month, day } = dateOf(i);
     const f = fixed.get(i);
     if (f) {
-      // 決まった日の行事は、分かれ道の途中でも両方の道に置く
-      days.push({ index: i, month, day, lanes: Array.from({ length: branchLeft > 0 ? 2 : 1 }, () => ({ kind: 'fixed' as const, fixedId: f })) });
-      if (branchLeft > 0) branchLeft--;
+      days.push({ index: i, month, day, lanes: [{ kind: 'fixed', fixedId: f }] });
       continue;
     }
-    if (branchLeft > 0) {
-      days.push({ index: i, month, day, lanes: [colorPanel(rng, !!campOf(i), ob), colorPanel(rng, !!campOf(i), ob)] });
-      branchLeft--;
-      continue;
-    }
-    // 分かれ道：次の日から数日、道が2つに分かれる（年の終わりの近くでは作らない）
+    // 分岐パネル（年の終わりの近くでは置かない）
     if (i < DAYS_IN_YEAR - BRANCH.maxDays - 1 && rng.chance(BRANCH.chance)) {
       days.push({ index: i, month, day, lanes: [{ kind: 'branch' }] });
-      branchLeft = BRANCH.minDays + Math.floor(rng.range(0, BRANCH.maxDays - BRANCH.minDays + 1));
       continue;
     }
     days.push({ index: i, month, day, lanes: [colorPanel(rng, !!campOf(i), ob)] });
   }
   return days;
+}
+
+/**
+ * 分岐パネルにちょうど止まった時：その先の数日を、パネルの並びが違う道（BRANCH.roads 本）にする。
+ * 行事の日はどの道にも同じ行事を置く。道ごとのパネルの並び（roads[道][日]）を返す
+ */
+export function branchRoads(board: BoardDay[], from: number, rng: Rng, ob: boolean): { start: number; roads: Panel[][] } {
+  const n = BRANCH.minDays + Math.floor(rng.range(0, BRANCH.maxDays - BRANCH.minDays + 1));
+  const start = from + 1;
+  const days = board.slice(start, Math.min(board.length, start + n));
+  const roads = Array.from({ length: BRANCH.roads }, () => days.map(d =>
+    d.lanes[0].kind === 'fixed' ? { ...d.lanes[0] } : colorPanel(rng, !!campOf(d.index), ob)));
+  return { start, roads };
 }

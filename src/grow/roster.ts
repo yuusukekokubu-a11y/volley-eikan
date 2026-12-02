@@ -23,6 +23,8 @@ export interface Graduate {
   abilities: Record<TrainKey, number>;
   traits: string[];
   stats: Player['stats'];
+  /** 見た目（卒業生の名簿の顔。前の版のセーブの卒業生は持っていない） */
+  look?: Player['look'];
 }
 
 const KEYS: TrainKey[] = ['jump', 'power', 'speed', 'technique', 'block', 'stamina'];
@@ -37,7 +39,7 @@ export function graduate(squad: Squad, year: number): Graduate[] {
     out.push({
       id: p.id, name: p.name, number: p.number, role: bestRole(p), enrollYear: p.enrollYear, gradYear: year,
       height: p.height, abilities: Object.fromEntries(KEYS.map(k => [k, p[k]])) as Record<TrainKey, number>,
-      traits: [...p.traits], stats: { ...p.stats },
+      traits: [...p.traits], stats: { ...p.stats }, look: p.look,
     });
     return false;
   });

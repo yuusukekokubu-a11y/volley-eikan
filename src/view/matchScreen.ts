@@ -182,7 +182,8 @@ function teamName(t: TeamId): string {
 /** 作戦ボードの選手のマグネット（背番号の丸いマグネットと、手書きの名前・ポジション） */
 function magnetHtml(p: Player | undefined, role: string, o: { attrs?: string; cls?: string; tired?: boolean; tag?: 'button' | 'div' } = {}): string {
   const tag = o.tag ?? 'div';
-  return `<${tag} class="bm ${o.cls ?? ''} ${p ? '' : 'empty'}" ${o.attrs ?? ''}><span class="dot">${p ? p.number : '－'}</span>
+  const face = p ? playerFace(p, gender, OWN, role === 'L' ? 'L' : undefined) : '';
+  return `<${tag} class="bm ${o.cls ?? ''} ${p ? '' : 'empty'} ${face ? 'hasFace' : ''}" ${o.attrs ?? ''}><span class="dot">${face ? `<img src="${face}" alt="">` : ''}<b class="num">${p ? p.number : '－'}</b></span>
     <span class="nm">${p ? (embed ? p.name : `${p.number}番`) : ''}</span><span class="rl">${role}${o.tired ? '<b class="tired">疲</b>' : ''}</span></${tag}>`;
 }
 

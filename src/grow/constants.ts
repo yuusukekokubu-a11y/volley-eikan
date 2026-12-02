@@ -18,7 +18,8 @@ export const PANEL_WEIGHTS: Record<'default', Partial<Record<PanelKind, number>>
 };
 
 /** ルート分岐：分かれ道が出る割合（1日あたり）と、分かれている日数 */
-export const BRANCH = { chance: 0.03, minDays: 3, maxDays: 6 };
+/** ルート分岐：分岐パネルの出やすさ（1日あたり）、止まった時に分かれる道の数と、1本に戻るまでの日数 */
+export const BRANCH = { chance: 0.03, roads: 3, minDays: 3, maxDays: 6 };
 
 /** 育成用の体力（0〜100） */
 export const ENERGY = {
@@ -326,5 +327,5 @@ export const EVENT_AMOUNTS = {
   trainingPerTrust: 0.004,
   trainingTrust: 5,
   /** 特訓で選べる選手の数 */
-  trainingCandidates: 3,
+  trainingCandidates: 3, trainingTraits: 3,
 };

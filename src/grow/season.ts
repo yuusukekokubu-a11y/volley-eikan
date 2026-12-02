@@ -10,7 +10,7 @@ import { gradeOf, TRAIN_KEYS } from '../sim/player';
 import { TRUST } from '../sim/constants';
 import { TRAITS } from '../sim/traits';
 import { MANAGER_SKILLS } from '../sim/manager';
-import { campOf, dateOf, indexOf, makeBoard, weekdayOf, type BoardDay, type Panel } from './board';
+import { branchRoads, campOf, dateOf, indexOf, makeBoard, weekdayOf, type BoardDay, type Panel } from './board';
 import { drawCard, PRACTICE, type Card, type PracticeDef, type TeamPolicy } from './cards';
 import { CAMP, DAYS_IN_YEAR, ENERGY, FIXED_EVENTS, HAND, MONEY, PRACTICE_MATCH, SATURDAY, SCHOOLS, TOURNAMENTS, REPUTATION, REST_TRUST, EVENT_AMOUNTS, EFFICIENCY, YELLOW_BONUS, type TournamentDef } from './constants';
 import { autoLineup, autoRegister, checkRegistration, makeNationals, makePrefecture, makeSchoolPlayers, randomTactics, teamStrength, type School } from './school';
@@ -199,7 +199,9 @@ export interface SeasonData {
   /** 待っているイベント（イベントは ID で持つ） */
   pending: SavedEvent | null;
   queue: SavedEvent[];
-  branchWait: { left: number; card: Card | null } | null;
+  /** 前の形のセーブ（2本の道が前から見えていた形）の、道を選ぶ待ち。読み込むと残りの日数をそのまま進む形にする */
+  branchWait?: { left: number; card: Card | null } | null;
+  branchOffer?: { start: number; roads: Panel[][] } | null;
   monthWait: { left: number; card: Card | null } | null;
   rng: number;
   gender: Gender;
@@ -229,6 +231,8 @@ interface SavedEvent {
   subjectId?: string;
   groupIds?: string[];
   text: string;
+  /** 特訓の2段目：挑戦する特能の候補 */
+  traitIds?: string[];
 }
 
 /** 読み戻す時に、育成全体と共有するもの */
@@ -261,7 +265,8 @@ export class Season {
   /** 続けて起きるのを待っているイベント（通り過ぎた行事など。今のイベントが終わったら順に出す） */
   private queue: PendingEvent[] = [];
   /** 分かれ道で止まっている時の、残りの日数と使ったカード */
-  private branchWait: { left: number; card: Card | null } | null = null;
+  /** ルート分岐：分岐パネルに止まった時に分かれた道（start の日から、道ごとのパネルの並び）。選ぶまで待つ */
+  branchOffer: { start: number; roads: Panel[][] } | null = null;
   /** 月初めを通り過ぎる時に一時停止している時の、残りの日数と使ったカード（練習指示を変えてから resume で続ける） */
   private monthWait: { left: number; card: Card | null } | null = null;
   readonly events: EventDef[];
@@ -537,18 +542,19 @@ export class Season {
     return v;
   }
 
-  /** 分かれ道で、通る道を選んで続きを進む */
-  chooseBranch(lane: 0 | 1): StepResult {
-    if (!this.branchWait) throw new Error('分かれ道ではありません');
-    const { left, card } = this.branchWait;
-    this.branchWait = null;
-    this.lane = lane;
-    return this.move(left, card, true);
+  /** ルート分岐：分岐パネルに止まった時に分かれた道のうち、通る道（0〜BRANCH.roads-1）を選ぶ。選んだ道が盤面になる */
+  chooseBranch(lane: number): StepResult {
+    const o = this.branchOffer;
+    if (!o) throw new Error('分かれ道ではありません');
+    if (!o.roads[lane]) throw new Error('その道はありません');
+    o.roads[lane].forEach((panel, k) => { this.board[o.start + k].lanes = [panel]; });
+    this.branchOffer = null;
+    return { moved: 0, notes: [], ...this.drain() };
   }
 
-  /** 分かれ道で、道を選ぶのを待っている（セーブから読み戻した時の画面用） */
+  /** ルート分岐で、道を選ぶのを待っている */
   get needBranch(): boolean {
-    return !!this.branchWait;
+    return !!this.branchOffer;
   }
 
   /** 月初めを通り過ぎる途中で一時停止している */
@@ -571,6 +577,10 @@ export class Season {
     const ev = this.pending;
     const w = this.world();
     if (ev.def.special === 'training') {
+      // 1段目：選んだ選手が挑戦する特能を、候補から選ぶ（2段目）
+      this.pending = this.trainingStep2(ev, index ?? 0) ?? this.queue.shift() ?? null;
+      return this.pending;
+    } else if (ev.def.special === 'trainingTrait') {
       this.training(ev, index ?? 0);
       this.pending = this.queue.shift() ?? null;
     } else {
@@ -583,15 +593,25 @@ export class Season {
     return this.pending;
   }
 
-  /** 特訓：選んだ選手が、信頼が高いほど成功しやすい。成功すると特能を覚える（合宿と同じ決め方）。どちらでも練習効率と信頼が上がる */
-  private training(ev: PendingEvent, index: number) {
+  /** 特訓の2段目：選んだ選手が挑戦する特能の候補（その選手のポジションに合う青特能から、まだ持っていないもの3つ） */
+  private trainingStep2(ev: PendingEvent, index: number): PendingEvent | null {
     const p = this.squad.players.find(x => x.id === ev.groupIds?.[index]);
-    if (!p) return;
+    if (!p) return null;
     const pool = blueTraitsFor(p, [...TRAIN_KEYS]);
-    const ok = pool.length > 0 && this.rng.chance(Math.min(1, EVENT_AMOUNTS.trainingBase + p.trust * EVENT_AMOUNTS.trainingPerTrust));
+    const ids = pool.map(t => t.id);
+    const picks: string[] = [];
+    while (picks.length < EVENT_AMOUNTS.trainingTraits && ids.length) picks.push(ids.splice(Math.floor(this.rng.next() * ids.length), 1)[0]);
+    return makeTrainingTrait(ev.def, p, picks);
+  }
+
+  /** 特訓の結果：信頼が高いほど成功しやすい（画面には出さない）。成功するとその特能を覚える。どちらでも練習効率と信頼が上がる */
+  private training(ev: PendingEvent, index: number) {
+    const p = this.squad.players.find(x => x.id === ev.groupIds?.[0]);
+    const t = TRAITS[ev.traitIds?.[index] ?? ''];
+    if (!p) return;
+    const ok = !!t && this.rng.chance(Math.min(1, EVENT_AMOUNTS.trainingBase + p.trust * EVENT_AMOUNTS.trainingPerTrust));
     p.trust = Math.min(TRUST.max, p.trust + EVENT_AMOUNTS.trainingTrust);
     if (ok) {
-      const t = this.rng.pick(pool);
       p.traits.push(t.id);
       addEfficiency(p, EFFICIENCY.up.normal, 1);
       this.say(fill(TRAINING_TEXT.success, { name: p.name, trait: t.name }));
@@ -622,7 +642,7 @@ export class Season {
     if (this.matchChoices) throw new Error('練習試合の相手を選んでください');
     if (this.matchInvite) throw new Error('練習試合の申し込みに返事をしてください');
     if (this.pending) throw new Error('イベントの選択肢を先に選んでください');
-    if (this.branchWait) throw new Error('分かれ道で道を選んでください');
+    if (this.branchOffer) throw new Error('分かれ道で道を選んでください');
     if (this.monthWait) throw new Error('練習指示を変えたら、続きを進んでください');
     if (this.over) throw new Error('1年が終わりました');
   }
@@ -642,22 +662,14 @@ export class Season {
 
   /**
    * days 日進む。card が練習の進行カードなら、その日数だけ練習する（休みなら回復する）。
-   * 定期イベントのマスでは、残りの日数があっても止まる。分かれ道の手前では、道を選ぶまで止まる
+   * 定期イベントのマスでは、残りの日数があっても止まる。分岐パネルにちょうど止まった時は、道を選ぶまで待つ
    */
-  private move(days: number, card: Card | null, resumed = false): StepResult {
+  private move(days: number, card: Card | null): StepResult {
     const notes: string[] = [];
     let moved = 0;
     let campMoved = 0;
     let left = days;
     while (left > 0 && !this.over) {
-      const next = this.board[this.day + 1];
-      // 1本の道から分かれ道に入る時は、どちらの道を通るかを選ぶ
-      if (next.lanes.length > 1 && this.board[this.day].lanes.length === 1 && !resumed) {
-        this.branchWait = { left, card };
-        this.afterDays(moved, card, notes, campMoved);
-        return { moved, needBranch: true, notes, ...this.drain() };
-      }
-      resumed = false;
       this.day++;
       if (this.board[this.day].lanes.length === 1) this.lane = 0;
       moved++;
@@ -711,6 +723,7 @@ export class Season {
       ...(this.matchInvite ? { matchInvite: this.matchInvite } : {}),
       ...(this.skillOffer ? { skillOffer: this.skillOffer } : {}),
       ...(match ? { match } : {}),
+      ...(this.branchOffer ? { needBranch: true } : {}),
     };
   }
 
@@ -1033,6 +1046,9 @@ export class Season {
         this.trySkill(panel.kind, notes);
         return null;
       case 'branch':
+        // 分岐パネルにちょうど止まった：その先が分かれ、通る道を選ぶ（通り過ぎた時は分かれない）
+        this.branchOffer = branchRoads(this.board, this.day, this.rng, this.obs.length > 0);
+        notes.push('分岐');
         return null;
       case 'fixed': {
         const name = FIXED_EVENTS.find(f => f.id === panel.fixedId)?.name ?? panel.fixedId;
@@ -1149,14 +1165,14 @@ export class Season {
   // ---------------- セーブ ----------------
 
   toData(): SeasonData {
-    const ev = (e: PendingEvent): SavedEvent => ({ defId: e.def.id, subjectId: e.subjectId, groupIds: e.groupIds, text: e.text });
+    const ev = (e: PendingEvent): SavedEvent => ({ defId: e.def.id, subjectId: e.subjectId, groupIds: e.groupIds, text: e.text, ...(e.traitIds ? { traitIds: e.traitIds } : {}) });
     const tours: SeasonData['tournaments'] = {};
     for (const [id, t] of Object.entries(this.tournaments)) if (t) tours[id as TournamentDef['id']] = t.toData();
     return {
       seed: this.seed, year: this.year, board: this.board, day: this.day, lane: this.lane, hand: this.hand, squad: this.squad,
       policy: this.policy, flags: this.flags, money: this.money, equipment: this.equipment,
       pending: this.pending ? ev(this.pending) : null, queue: this.queue.map(ev),
-      branchWait: this.branchWait, monthWait: this.monthWait, rng: this.rng.state, gender: this.gender,
+      branchOffer: this.branchOffer, monthWait: this.monthWait, rng: this.rng.state, gender: this.gender,
       graduates: this.graduates, newcomerIds: this.newcomers.map(p => p.id), measured: this.measured,
       practiceOpen: this.practiceOpen, outbox: this.outbox, campEnding: this.campEnding, tournaments: tours,
       qualified: this.qualified, tournamentDay: this.tournamentDay, pendingMatch: this.pendingMatch, repGained: this.repGained,
@@ -1173,6 +1189,10 @@ export class Season {
       const def = events.find(x => x.id === e.defId);
       if (!def) throw new Error(`セーブのイベントが見つかりません: ${e.defId}`);
       // 特訓の選択肢（選手の名前）は、選んだ選手から作り直す
+      if (e.traitIds) {
+        const p = d.squad.players.find(x => x.id === e.groupIds?.[0]);
+        if (p) return makeTrainingTrait(def, p, e.traitIds);
+      }
       const d2 = def.special === 'training' ? trainingDef(def, d.squad.players.filter(p => e.groupIds?.includes(p.id))) : def;
       return { def: d2, subjectId: e.subjectId, groupIds: e.groupIds, text: e.text };
     };
@@ -1184,7 +1204,7 @@ export class Season {
       seed: d.seed, year: d.year, board: d.board, day: d.day, lane: d.lane, hand: d.hand, squad: d.squad,
       policy: d.policy, flags: d.flags, money: d.money, equipment: d.equipment,
       pending: d.pending ? ev(d.pending) : null, queue: d.queue.map(ev),
-      branchWait: d.branchWait, monthWait: d.monthWait, rng, gender: d.gender, events, onPractice: links.onPractice, log: [],
+      branchOffer: d.branchOffer ?? null, monthWait: d.monthWait ?? d.branchWait ?? null, rng, gender: d.gender, events, onPractice: links.onPractice, log: [],
       graduates: d.graduates, newcomers: d.squad.players.filter(p => d.newcomerIds.includes(p.id)), measured: d.measured,
       practiceOpen: d.practiceOpen, outbox: d.outbox, campEnding: d.campEnding, tournaments,
       qualified: d.qualified, tournamentDay: d.tournamentDay, pendingMatch: d.pendingMatch, repGained: d.repGained,
@@ -1192,6 +1212,9 @@ export class Season {
       cardEff: d.cardEff ?? null, matchPlan: d.matchPlan ?? { lineup: null, tactics: { ...DEFAULT_TACTICS } }, regLock: d.regLock ?? null, lookVersion: d.lookVersion ?? 1, effOf: (p: Player) => s.cardEff?.[p.id] ?? 1,
       schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs, school: links.school, staff: links.staff,
     });
+    // 前の形のセーブ：前から2本の道が見えていた日は、通っている道（まだなら上の道）の1本にする
+    for (const day of s.board) if (day.lanes.length > 1) day.lanes = [day.lanes[Math.min(d.lane, day.lanes.length - 1)]];
+    s.lane = 0;
     return s;
   }
 }
@@ -1200,7 +1223,7 @@ export class Season {
  * 分かれ道（lane の道を選ぶ）と月初めの一時停止（そのまま続ける）を、なくなるまで進める。
  * 確認用スクリプト・テストで、1回の行動を最後まで進める時に使う
  */
-export function finishStep(s: Season, r: StepResult, lane: 0 | 1 = 0): StepResult {
+export function finishStep(s: Season, r: StepResult, lane = 0): StepResult {
   const notes = [...r.notes];
   const messages = [...(r.messages ?? [])];
   let moved = r.moved;
@@ -1235,6 +1258,14 @@ export function newManager(rng: Rng, enrollYear: number, avoid: string[] = []): 
 /** 特訓のイベントに、選べる選手の名前を選択肢として足す */
 function trainingDef(def: EventDef, cands: Player[]): EventDef {
   return { ...def, choices: cands.map(p => ({ label: p.name, effects: [] })) };
+}
+
+/** 特訓の2段目のイベント：選んだ選手（groupIds[0]）が挑戦する特能を、候補（traitIds）から選ぶ。文章は選手の名前だけ */
+function makeTrainingTrait(def: EventDef, p: Player, traitIds: string[]): PendingEvent {
+  return {
+    def: { ...def, special: 'trainingTrait', speaker: undefined, choices: traitIds.map(id => ({ label: TRAITS[id]?.name ?? id, effects: [] })) },
+    groupIds: [p.id], traitIds, text: '',
+  };
 }
 
 /** その選手が覚えられる青特能（ポジションに合うもの、持っていないもの、abilities に効くもの。金・上位のサーブは除く）：合宿・特訓 */

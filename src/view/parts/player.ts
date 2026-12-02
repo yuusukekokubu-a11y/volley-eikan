@@ -91,7 +91,7 @@ export function mainTraitsHtml(p: Player, max = 2): string {
 /** 列（画面ごとに出し分ける） */
 type Col = 'where' | 'no' | 'face' | 'name' | 'grade' | 'role' | 'height' | 'cond' | 'abilities' | 'energy' | 'practice' | 'traits' | 'tired';
 const COLS: Record<RowMode, Col[]> = {
-  pregame: ['where', 'no', 'face', 'name', 'role', 'height', 'cond', 'abilities', 'traits'],
+  pregame: ['where', 'no', 'name', 'role', 'height', 'cond', 'abilities', 'traits'],
   stop: ['no', 'face', 'name', 'role', 'cond', 'traits', 'tired'],
   opponent: ['no', 'face', 'name', 'role', 'height', 'abilities', 'traits'],
   grow: ['no', 'face', 'name', 'grade', 'role', 'height', 'cond', 'abilities', 'energy', 'practice', 'traits'],

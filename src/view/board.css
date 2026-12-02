@@ -312,3 +312,14 @@ button:disabled { cursor: default; }
 .pageSub .pill { min-height: 36px; }
 .cupRes { font-family: var(--maru); font-size: 14px; font-weight: 700; }
 .bracketSvg .nm.own.lost { fill: rgba(214, 58, 48, 0.55); }
+
+/* マグネットに顔：丸い顔のアイコンにチームの色の輪、右下に背番号 */
+.pgm .dot { position: relative; }
+.pgm.hasFace .dot { background: #fff; box-shadow: 0 0 0 3px var(--mg-red), 0 2px 4px rgba(0, 0, 0, 0.35); }
+.pgm .dot img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.pgm.hasFace .dot .num { position: absolute; right: -9px; bottom: -6px; min-width: 20px; height: 20px; padding: 0 3px; border-radius: 10px; background: var(--mg-red); color: #fff;
+  font-size: 12px; line-height: 20px; text-align: center; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+.pgLib .pgm.hasFace .dot { box-shadow: 0 0 0 3px var(--mg-yellow), 0 2px 4px rgba(0, 0, 0, 0.35); }
+.pgLib .pgm.hasFace .dot .num { background: var(--mg-yellow); color: var(--wb-ink); }
+.pgm.hasFace .dot { width: 40px; height: 40px; }
+.grads .gface { width: 28px; height: 28px; border-radius: 50%; display: block; background: rgba(28, 34, 48, 0.06); }

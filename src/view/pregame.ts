@@ -60,10 +60,13 @@ export function openPregame(h: PregameHooks) {
 
   const regErr = () => (pm.limit ? checkRegistration(all, reg) : null);
 
-  const magnet = (p: Player | undefined, role: string, sel: boolean, data: string, zone?: number) =>
-    `<button class="pgm ${sel ? 'on' : ''} ${p ? '' : 'empty'}" ${data}>
+  // マグネット：顔のアイコン（チームの色の輪）と、右下に背番号
+  const magnet = (p: Player | undefined, role: string, sel: boolean, data: string, zone?: number) => {
+    const face = p ? playerFace(p, s.gender, 'A', role === 'L' ? 'L' : undefined) : '';
+    return `<button class="pgm ${sel ? 'on' : ''} ${p ? '' : 'empty'} ${face ? 'hasFace' : ''}" ${data}>
       ${zone !== undefined ? `<i class="z">${zone}</i>` : ''}
-      <span class="dot">${p ? p.number : '－'}</span><span class="nm">${p ? p.name : ''}</span><span class="rl">${role}</span></button>`;
+      <span class="dot">${face ? `<img src="${face}" alt="">` : ''}<b class="num">${p ? p.number : '－'}</b></span><span class="nm">${p ? p.name : ''}</span><span class="rl">${role}</span></button>`;
+  };
 
   const drawCourt = () => {
     const t = lineup?.team;

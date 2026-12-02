@@ -78,7 +78,8 @@ export interface EventDef {
   /** 結果が分かれるイベント（白パネル）。重みで1つ選び、その文章も出す */
   results?: EventResult[];
   /** 仕組みの側で中身を作るイベント（特訓：3人から1人を選ぶ） */
-  special?: 'training';
+  /** training：特訓（選手を選ぶ）、trainingTrait：特訓の2段目（その選手が挑戦する特能を選ぶ） */
+  special?: 'training' | 'trainingTrait';
   text: string;
   choices?: Choice[];
   effects?: Effect[];
@@ -102,6 +103,8 @@ export interface PendingEvent {
   text: string;
   /** 結果が分かれるイベントで、選ばれた結果の文章（効果をかけた後に入る） */
   resultText?: string;
+  /** 特訓の2段目：挑戦する特能の候補（特能の ID） */
+  traitIds?: string[];
 }
 
 const bestRole = (p: Player): Role => (Object.entries(p.aptitude) as [Role, number][]).sort((a, b) => b[1] - a[1])[0][0];

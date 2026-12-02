@@ -45,18 +45,11 @@ describe('双六の盤面', () => {
     }
   });
 
-  it('分かれ道のパネルの次の数日は2つの道に分かれ、また1本に戻る。同じ種なら同じ盤面', () => {
+  it('盤面は1本の道で、分岐パネルが置かれる（分かれた道は、止まるまで盤面にない）。同じ種なら同じ盤面', () => {
     const b = makeBoard(5);
     expect(makeBoard(5)).toEqual(b);
-    const branches = b.filter(d => d.lanes[0].kind === 'branch');
-    expect(branches.length).toBeGreaterThan(3);
-    for (const br of branches) {
-      expect(b[br.index + 1].lanes.length).toBe(2);
-      let n = 0;
-      while (b[br.index + 1 + n].lanes.length === 2) n++;
-      expect(n).toBeGreaterThanOrEqual(3);
-      expect(n).toBeLessThanOrEqual(6);
-    }
+    expect(b.every(d => d.lanes.length === 1)).toBe(true);
+    expect(b.filter(d => d.lanes[0].kind === 'branch').length).toBeGreaterThan(3);
   });
 });
 
@@ -112,25 +105,46 @@ describe('双六の進行', () => {
     expect(passed).toBe(true);
   });
 
-  it('分かれ道では止まって道を選び、選んだ道のマスを通る', () => {
-    const s = new Season({ seed: 5, squad: squad(), events: [] });
-    let asked = false;
-    for (let i = 0; i < 200 && !asked && !s.over; i++) {
-      while (s.pendingMatch) { s.playMatch(); if (s.skillOffer) s.answerSkill(null); }
-      while (s.pending) s.choose(0);
-      if (s.skillOffer) s.answerSkill(null);
-      if (s.matchChoices) s.chooseMatch(0);
-      if (s.matchInvite) s.answerInvite(false);
-      let r = s.useCard(s.firstUsable());
-      while (r.paused) r = s.resume();
-      if (r.needBranch) {
-        asked = true;
-        expect(() => s.useCard(s.firstUsable())).toThrow();
-        s.chooseBranch(1);
-        if (s.board[s.day].lanes.length === 2) expect(s.lane).toBe(1);
+  it('分岐パネルにちょうど止まった時だけ、その先が3つの道に分かれて1つを選ぶ。選んだ道が盤面になり、数日で1本に戻る。通り過ぎた時は分かれない', () => {
+    let asked = false, passedOver = false;
+    for (let seed = 1; seed <= 8 && !(asked && passedOver); seed++) {
+      const s = new Season({ seed, squad: squad(), events: [] });
+      for (let i = 0; i < 300 && !s.over && !(asked && passedOver); i++) {
+        while (s.pendingMatch) { s.playMatch(); if (s.skillOffer) s.answerSkill(null); }
+        while (s.pending) s.choose(0);
+        if (s.skillOffer) s.answerSkill(null);
+        if (s.matchChoices) s.chooseMatch(0);
+        if (s.matchInvite) s.answerInvite(false);
+        const before = s.board.map(d => JSON.stringify(d.lanes));
+        const from = s.day;
+        let r = s.useCard(s.firstUsable());
+        while (r.paused) r = s.resume();
+        // 通り過ぎた分岐パネル：盤面は変わらない
+        for (let d = from + 1; d < s.day; d++) {
+          if (s.board[d].lanes[0].kind !== 'branch') continue;
+          passedOver = true;
+          for (let k = d + 1; k <= d + 6 && k < s.board.length; k++) expect(JSON.stringify(s.board[k].lanes)).toBe(before[k]);
+        }
+        if (r.needBranch) {
+          asked = true;
+          expect(s.panelAt(s.day).kind).toBe('branch');
+          const o = s.branchOffer!;
+          expect(o.roads.length).toBe(3);
+          expect(o.start).toBe(s.day + 1);
+          expect(o.roads[0].length).toBeGreaterThanOrEqual(3);
+          expect(o.roads[0].length).toBeLessThanOrEqual(6);
+          expect(new Set(o.roads.map(x => JSON.stringify(x))).size).toBeGreaterThan(1);
+          expect(() => s.useCard(s.firstUsable())).toThrow();
+          const pick = o.roads[2];
+          s.chooseBranch(2);
+          expect(s.needBranch).toBe(false);
+          pick.forEach((p, k) => expect(s.board[o.start + k].lanes).toEqual([p]));
+          expect(s.board[o.start + pick.length].lanes.length).toBe(1);
+        }
       }
     }
     expect(asked).toBe(true);
+    expect(passedOver).toBe(true);
   });
 
   it('育成用の体力：練習で減り、休養カードで回復する。休むボタン（いつでも1日だけ進む）はない。練習できなくなる怪我の状態はない', () => {
@@ -274,8 +288,8 @@ describe('止まるマスの見通しと休養カード', () => {
         const r = finishStep(s, s.useCard(i), 1);
         if (!pv) continue;
         expect(s.day).toBe(pv.land);
-        if (pv.lanes.length === 2) { branches++; expect(pv.lanes).toContain(s.lane); }
         if (pv.pauses.length) pauses++;
+        if (s.panelAt(s.day).kind === 'branch') branches++;
         if (pv.reason === 'tournament') { tours++; expect(s.panelAt(s.day).kind).toBe('fixed'); }
         expect(r.moved).toBeGreaterThan(0);
       }
