@@ -4,6 +4,8 @@
 
 import type { Look } from '../sim/look';
 import { Venue, type VenueKind } from './venue';
+import { buildNet } from './courtMarks';
+import { DEFAULT_BOUNDS, type RollBounds } from './ballRoll';
 import * as THREE from 'three';
 import { COURT } from '../sim/constants';
 import type { Gender } from '../sim/types';
@@ -75,7 +77,6 @@ export class Render3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.setVenue('school');
-    this.buildCourt();
     this.scene.add(this.net);
     this.buildNet();
 
@@ -252,58 +253,22 @@ export class Render3D {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
   }
 
+  /** ラリーの後にボールが転がる範囲（会場ごと） */
+  rollBounds(): RollBounds {
+    return this.venue?.rollBounds ?? DEFAULT_BOUNDS;
+  }
+
   /** 得点板の数字 */
   setScore(a: number, b: number, setsA: number, setsB: number) {
     this.venue?.setScore(a, b, setsA, setsB);
   }
 
-  private buildCourt() {
-    const lineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-    const line = (x0: number, y0: number, x1: number, y1: number) => {
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(len + 0.05, 0.05), lineMat);
-      m.rotation.x = -Math.PI / 2;
-      m.rotation.z = Math.atan2(y1 - y0, x1 - x0);
-      m.position.copy(v3((x0 + x1) / 2, (y0 + y1) / 2, 0.005));
-      this.scene.add(m);
-    };
-    line(-9, -4.5, 9, -4.5); line(-9, 4.5, 9, 4.5);
-    line(-9, -4.5, -9, 4.5); line(9, -4.5, 9, 4.5);
-    line(0, -4.5, 0, 4.5); line(-3, -4.5, -3, 4.5); line(3, -4.5, 3, 4.5);
-  }
-
+  /** ネット（courtMarks.ts）。コートの面と線は会場ごと（venue.ts） */
   private buildNet() {
-    const top = COURT.netHeight[this.gender];
-    const width = 10;
-    const netMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, 1),
-      new THREE.MeshBasicMaterial({ map: netTexture(), transparent: true, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    netMesh.rotation.y = Math.PI / 2;
-    netMesh.position.copy(v3(0, 0, top - 0.5));
-    this.net.add(netMesh);
-    const tape = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.07, width), new THREE.MeshLambertMaterial({ color: '#ffffff' }));
-    tape.position.copy(v3(0, 0, top - 0.035));
-    this.net.add(tape);
-    for (const y of [-5, 5]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, top + 0.15, 10), new THREE.MeshLambertMaterial({ color: '#dddddd' }));
-      post.position.copy(v3(0, y, (top + 0.15) / 2));
-      this.net.add(post);
-    }
+    this.net.add(buildNet(COURT.netHeight[this.gender]));
   }
 }
 
-function netTexture() {
-  const t = canvasTexture(512, 52, c => {
-    c.fillStyle = 'rgba(20,20,20,0.35)';
-    c.fillRect(0, 0, 512, 52);
-    c.strokeStyle = 'rgba(255,255,255,0.45)';
-    c.lineWidth = 1;
-    for (let x = 0; x <= 512; x += 6) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 52); c.stroke(); }
-    for (let y = 0; y <= 52; y += 6) { c.beginPath(); c.moveTo(0, y); c.lineTo(512, y); c.stroke(); }
-  });
-  return t;
-}
 
 function ballTexture() {
   return canvasTexture(128, 64, c => {

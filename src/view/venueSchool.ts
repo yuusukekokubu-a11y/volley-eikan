@@ -7,6 +7,8 @@
 
 import * as THREE from 'three';
 import { canvasTexture, v3 } from './figure';
+import type { RollBounds } from './ballRoll';
+import { schoolCourtOverlay } from './courtMarks';
 
 /** 自校の体育館の大きさと色（m）。見た目の調整はここ */
 export const SCHOOL = {
@@ -192,7 +194,7 @@ export function bannerTexture(text: string, bg: string, ink: string): THREE.Canv
  * 自校の体育館を g に組み立てる。lights に光（全体の明るさ・窓からの光と影）を入れる。
  * 得点板の置き場所（board）を返す
  */
-export function buildSchool(g: THREE.Group, banners: string[]): { boardPos: [number, number, number]; lights: THREE.Light[] } {
+export function buildSchool(g: THREE.Group, banners: string[]): { boardPos: [number, number, number]; lights: THREE.Light[]; rollBounds: RollBounds } {
   const S = SCHOOL;
   const at = (o: THREE.Object3D, x: number, y: number, z: number) => { o.position.copy(v3(x, y, z)); g.add(o); return o; };
   const box = (w: number, d: number, h: number, m: THREE.Material) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
@@ -214,6 +216,8 @@ export function buildSchool(g: THREE.Group, banners: string[]): { boardPos: [num
   });
   const other = flatOnFloor(new THREE.Mesh(new THREE.PlaneGeometry(28, 15), new THREE.MeshBasicMaterial({ map: lines, transparent: true, depthWrite: false })));
   at(other, 0, 0, -0.006);
+  // コート：板に塗った線（かすれ）、コートの中のつや、すり減り・靴のこすれた跡（courtMarks.ts）
+  g.add(schoolCourtOverlay());
 
   // ---------- 奥の壁：腰板・壁のクッション・舞台・ギャラリー・窓と暗幕・時計・非常口 ----------
   const wallMat = lambert(S.wall);
@@ -405,5 +409,14 @@ export function buildSchool(g: THREE.Group, banners: string[]): { boardPos: [num
   const sun = new THREE.DirectionalLight('#fff1d6', S.sun);
   sun.position.copy(v3(...S.sunPos));
   sun.target.position.copy(v3(0, 0, 0));
-  return { boardPos: [2.4, 6.4, 1.35], lights: [hemi, sun] };
+  // ボールが転がる範囲：左右と奥の壁（奥は舞台の前まで）。ベンチ・ボールかご・審判台・得点板・支柱で止まる
+  const rollBounds: RollBounds = {
+    xMin: -S.sideWall, xMax: S.sideWall, yMin: -12, yMax: S.farWall - 0.7,
+    obstacles: [
+      { x0: -8.3, x1: -4.7, y0: 7.1, y1: 7.5 }, { x0: 4.7, x1: 8.3, y0: 7.1, y1: 7.5 },
+      { x0: -12.05, x1: -11.15, y0: 5.95, y1: 6.85 }, { x0: -0.4, x1: 0.4, y0: 5.6, y1: 6.2 },
+      { x0: 1.6, x1: 3.2, y0: 6.3, y1: 6.5 }, { x0: -0.15, x1: 0.15, y0: 4.85, y1: 5.15 },
+    ],
+  };
+  return { boardPos: [2.4, 6.4, 1.35], lights: [hemi, sun], rollBounds };
 }

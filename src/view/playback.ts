@@ -2,6 +2,7 @@
 // 試合計算の結果を読むだけで、計算はしない。
 // 移動の始まり・終わりの時刻と位置は記録どおり。途中の速さの付け方（加速・減速）だけをここで決める。
 
+import { ROLL, rollPath, type RollBounds } from './ballRoll';
 import type { ActionType, BallSegment, RallyEvent, RallyRecord, Role, TeamId, Vec2, Vec3 } from '../sim/types';
 
 export type Pose = 'ready' | 'serve' | 'toss' | 'receive' | 'set' | 'spike' | 'block' | 'tip' | 'dig' | 'cover' | 'dive' | 'dump';
@@ -112,7 +113,12 @@ export class Playback {
   private actions = new Map<string, ActionEv[]>();
   private place = new Map<string, Vec2>();
 
-  constructor(public readonly rec: RallyRecord) {
+  /** ラリーの後にボールが弾んで転がる道すじ（見た目だけ。ballRoll.ts） */
+  private roll: { t0: number; pts: Vec3[] };
+
+  constructor(public readonly rec: RallyRecord, bounds?: RollBounds) {
+    const lastSeg = rec.ball[rec.ball.length - 1];
+    this.roll = lastSeg ? rollPath(lastSeg, bounds) : { t0: 0, pts: [] };
     for (const pl of rec.placements) {
       this.moves.set(pl.playerId, []);
       this.jumps.set(pl.playerId, []);
@@ -238,7 +244,12 @@ export class Playback {
       };
     });
 
-    const { pos: ball, visible } = ballAt(this.rec.ball, t);
+    let { pos: ball, visible } = ballAt(this.rec.ball, t);
+    // 最後に床に落ちた後は、弾んで転がる
+    if (this.roll.pts.length && t > this.roll.t0) {
+      ball = this.roll.pts[Math.min(this.roll.pts.length - 1, Math.floor((t - this.roll.t0) / ROLL.dt))];
+      visible = true;
+    }
     let point: Frame['point'];
     let lastAttack: Frame['lastAttack'];
     for (const e of this.rec.events) {
