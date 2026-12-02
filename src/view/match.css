@@ -66,3 +66,26 @@
 .ms .grow1 { flex: 1 1 auto; }
 .ms .hidden { display: none !important; }
 .ms .toA { color: var(--ms-red); } .ms .toB { color: var(--ms-blue); }
+
+/* ポーズの紙：左にコートの図（顔のマグネット）、右に速さ・見せ方・試合に戻る */
+.ms #pauseBox { flex-direction: row; gap: 18px; align-items: stretch; min-width: 0; }
+.ms #pauseBox .pside { display: flex; flex-direction: column; gap: 8px; min-width: 300px; }
+.ms #pauseBox .pcourt { display: flex; align-items: center; }
+.ms .pfield { display: flex; align-items: stretch; background: #d9874a; border: 3px solid #fbfcfd; outline: 2px solid #1c2230; border-radius: 2px; padding: 6px 4px; }
+.ms .pside-l, .ms .pside-r { display: flex; align-items: center; gap: 4px; }
+.ms .phalf { display: flex; gap: 4px; }
+.ms .pside-r .phalf { flex-direction: row; }
+.ms .pcol { display: flex; flex-direction: column; gap: 4px; }
+.ms .pnet { width: 4px; background: repeating-linear-gradient(180deg, #1c2230 0 4px, #f4f4f4 4px 7px); margin: 0 4px; }
+.ms .plib { display: flex; align-items: flex-end; height: 100%; }
+.ms .pm { position: relative; width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px var(--tc), 0 2px 3px rgba(0, 0, 0, 0.3); margin: 3px; }
+.ms .pm img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.ms .pm b { position: absolute; right: -8px; bottom: -6px; min-width: 20px; height: 20px; padding: 0 3px; border-radius: 10px; background: var(--tc); color: #fff; font-size: 12px; line-height: 20px; text-align: center; font-family: 'Zen Maru Gothic', sans-serif; }
+.ms .pm.empty { visibility: hidden; }
+.ms .plib .pm { width: 36px; height: 36px; }
+
+.ms .pwrap { display: flex; flex-direction: column; gap: 6px; }
+.ms .plibs { display: flex; justify-content: space-between; align-items: center; }
+.ms .plibs > span { display: flex; align-items: center; gap: 6px; }
+.ms .plbl { font-family: 'Yomogi', sans-serif; font-size: 14px; color: #5b6272; }
+.ms .pm.lib { width: 38px; height: 38px; }

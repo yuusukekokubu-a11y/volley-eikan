@@ -13,7 +13,7 @@ import { OWN, SetGame, type StopInfo } from '../sim/match';
 import { makeBench, makeTeam } from '../sim/sample';
 import { TRAITS } from '../sim/traits';
 import type { AttackTactic, BlockTactic, Gender, Player, RallyRecord, ReceiveTactic, Role, Tactics, TeamId, TeamState } from '../sim/types';
-import { HIGHLIGHT, PLAYBACK_RATE, rowsThatFit, SHOW_NAME, SPEEDS, TACTIC_NAME, TACTIC_OPTS, type ShowMode } from './common';
+import { HIGHLIGHT, PLAYBACK_RATE, TEAM_COLOR, rowsThatFit, SHOW_MODES, SHOW_NAME, SPEEDS, TACTIC_NAME, TACTIC_OPTS, toShowMode, type ShowMode } from './common';
 import { isHighlight } from './highlight';
 import type { VenueKind } from './venue';
 import { Playback, pointText } from './playback';
@@ -34,7 +34,7 @@ const params = new URLSearchParams(location.search);
 const root = () => (document.querySelector('.ms') as HTMLElement) ?? $('app');
 
 let gender: Gender = params.get('gender') === 'female' ? 'female' : 'male';
-let mode: ShowMode = (['full', 'highlight', 'result'] as ShowMode[]).find(m => m === params.get('mode')) ?? 'full';
+let mode: ShowMode = toShowMode(params.get('mode'));
 let bestOf: BestOf = params.get('sets') === '5' ? 5 : 3;
 let speedIdx = 0;
 /** ポーズの紙を開いている間は止める */
@@ -73,8 +73,13 @@ function newMatch() {
     bench: { A: makeBench(1, 'A', gender, 55), B: makeBench(2, 'B', gender, 55) },
   });
   r3.setGender(gender);
-  r3.setLooks([...match.lineups.A.rotation.map(s => s.player), ...match.lineups.B.rotation.map(s => s.player),
-    ...[match.lineups.A.libero, match.lineups.B.libero].filter((p): p is Player => !!p), ...match.bench.A, ...match.bench.B]);
+  const all: [Player, TeamId, boolean][] = (['A', 'B'] as TeamId[]).flatMap(t => [
+    ...match.lineups[t].rotation.map(s => [s.player, t, false] as [Player, TeamId, boolean]),
+    ...(match.lineups[t].libero ? [[match.lineups[t].libero!, t, true] as [Player, TeamId, boolean]] : []),
+    ...match.bench[t].map(p => [p, t, false] as [Player, TeamId, boolean])]);
+  r3.setLooks(all.map(([p]) => p));
+  // 頭の上の札：名前（試合だけの確認では「赤4」など）と背番号、チームの色
+  r3.setTagPlayers(all.map(([p, t, lib]) => ({ id: p.id, name: embed ? p.name : `${TEAM_NAME[t]}${p.number}`, number: p.number, color: TEAM_COLOR[t][lib ? 'libero' : 'main'] })));
   game = null;
   pb = null;
   r3.reset();
@@ -119,21 +124,6 @@ function advance() {
   if (!game) return;
   if (game.over) { endSet(); return; }
   viewSwapped = match.swapped;
-  if (mode === 'result') {
-    let last: RallyRecord | null = null;
-    let stop: StopInfo | null = null;
-    while (!game.over && !stop) ({ rec: last, stop } = game.next());
-    shownScore = { ...game.score };
-    shownServing = game.serving;
-    viewSwapped = match.swapped;
-    pb = null;
-    collectNotices();
-    if (last) showMessage(pointMessage(last));
-    updateHud();
-    if (stop) openStop(stop);
-    else endSet();
-    return;
-  }
   const before = { ...game.score };
   shownServing = game.serving;
   const finalSet = game.target === 15;
@@ -152,6 +142,7 @@ function advance() {
   }
   shownScore = before;
   pb = new Playback(rec, r3.rollBounds());
+  r3.setRally(rec);
   r3.reset();
   t = 0;
   counted = false;
@@ -716,7 +707,7 @@ function init() {
 
 /** 見せ方を次の段階へ（フル → ハイライト → 結果のみ） */
 function toggleMode() {
-  const order: ShowMode[] = ['full', 'highlight', 'result'];
+  const order = SHOW_MODES;
   mode = order[(order.indexOf(mode) + 1) % order.length];
   updateHud();
 }
@@ -732,12 +723,21 @@ function openPause() {
     const seg = (key: string, list: [string, string][], cur: string) =>
       `<div class="prow2"><span class="pl">${key === 'speed' ? '速さ' : key === 'mode' ? '見せ方' : key === 'venue' ? '会場' : '男女'}</span>${list.map(([v, n]) =>
         `<button class="pp ${v === cur ? 'on' : ''}" data-${key}="${v}">${n}</button>`).join('')}</div>`;
-    $('pauseBox').innerHTML = `<div class="ph">ポーズ</div>
+    $('pauseBox').innerHTML = `<div class="pcourt">${pauseCourtHtml()}</div><div class="pside"><div class="ph">ポーズ</div>
       ${seg('speed', SPEEDS.map((v, i) => [String(i), `${v}倍`] as [string, string]), String(speedIdx))}
-      ${seg('mode', (['full', 'highlight', 'result'] as ShowMode[]).map(m => [m, SHOW_NAME[m]] as [string, string]), mode)}
+      ${seg('mode', SHOW_MODES.map(m => [m, SHOW_NAME[m]] as [string, string]), mode)}
       ${embed ? '' : seg('gender', [['male', '男子'], ['female', '女子']], gender)}
       ${embed ? '' : seg('venue', [['school', '自校の体育館'], ['arena', '大会の会場']], venueKind)}
-      <div class="pbtns"><button id="pauseBack" class="pp go">試合に戻る</button></div>`;
+      <div class="pbtns"><button id="pauseBack" class="pp go">試合に戻る</button></div></div>`;
+    // コートの図のマグネットを押すと、選手の詳細（采配はできない）
+    for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-pid]'))) {
+      b.onclick = () => {
+        const id = b.dataset.pid!;
+        const t = b.dataset.team as TeamId;
+        const p = [...curTeam(t).rotation.map(x => x.player), ...(curTeam(t).libero ? [curTeam(t).libero!] : [])].find(x => x.id === id);
+        if (p) showPlayerDetail(root(), p, { mode: t === OWN ? 'stop' : 'opponent', face: playerFace(p, gender, t, curTeam(t).libero?.id === id ? 'L' : undefined) });
+      };
+    }
     for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-speed]'))) b.onclick = () => { speedIdx = Number(b.dataset.speed); savePrefs(); draw(); };
     for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-mode]'))) b.onclick = () => { mode = b.dataset.mode as ShowMode; savePrefs(); draw(); };
     for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-venue]'))) {
@@ -761,6 +761,39 @@ function openPause() {
 /** 試合だけを確かめるページで見る会場 */
 let venueKind: VenueKind = 'school';
 
+/** 今のチームの並び（セットの途中はコートの上の並び） */
+function curTeam(t: TeamId): TeamState {
+  return game ? game.teams[t] : match.lineups[t];
+}
+
+/**
+ * ポーズの紙のコートの図：両チームの今コートにいる選手を、顔のマグネットで並べる（画面と同じ左右の向き）。
+ * 前衛はネットの近く。左のチームは上がゾーン4、右のチームは上がゾーン2
+ */
+function pauseCourtHtml(): string {
+  const left: TeamId = viewSwapped ? 'B' : 'A';
+  const side = (t: TeamId, onLeft: boolean) => {
+    const team = curTeam(t);
+    const r = team.rotation;
+    const mag = (p: Player | undefined, lib = false) => {
+      if (!p) return '<span class="pm empty"></span>';
+      const face = playerFace(p, gender, t, lib ? 'L' : undefined);
+      const col = TEAM_COLOR[t][lib ? 'libero' : 'main'];
+      return `<button class="pm" data-pid="${p.id}" data-team="${t}" style="--tc:${col}">${face ? `<img src="${face}" alt="">` : ''}<b>${p.number}</b></button>`;
+    };
+    // ゾーンの添え字：[0]=1 [1]=2 [2]=3 [3]=4 [4]=5 [5]=6
+    const front = onLeft ? [3, 2, 1] : [1, 2, 3];
+    const back = onLeft ? [4, 5, 0] : [0, 5, 4];
+    const col = (idx: number[]) => `<div class="pcol">${idx.map(i => mag(r[i]?.player)).join('')}</div>`;
+    return `<div class="phalf">${onLeft ? col(back) + col(front) : col(front) + col(back)}</div>`;
+  };
+  // リベロはコートの外（コートの図の下）に置く
+  const lib = (t: TeamId) => { const l = curTeam(t).libero; return l ? `<span class="plbl">リベロ</span>${(() => { const face = playerFace(l, gender, t, 'L'); const col = TEAM_COLOR[t].libero; return `<button class="pm lib" data-pid="${l.id}" data-team="${t}" style="--tc:${col}">${face ? `<img src="${face}" alt="">` : ''}<b>${l.number}</b></button>`; })()}` : ''; };
+  const right: TeamId = left === 'A' ? 'B' : 'A';
+  return `<div class="pwrap"><div class="pfield"><div class="pside-l">${side(left, true)}</div><div class="pnet"></div><div class="pside-r">${side(right, false)}</div></div>
+    <div class="plibs"><span>${lib(left)}</span><span>${lib(right)}</span></div></div>`;
+}
+
 /** 速さと見せ方（次の試合にも引き継ぐ） */
 export interface ViewPrefs { mode: ShowMode; speed: number }
 let onPrefs: ((p: ViewPrefs) => void) | null = null;
@@ -782,7 +815,7 @@ export function playEmbedded(options: MatchOptions, prefs: ViewPrefs, onPrefsCha
   embed = true;
   init();
   r3.setVenue(venue, banners);
-  mode = prefs.mode;
+  mode = toShowMode(prefs.mode);
   speedIdx = Math.max(0, SPEEDS.indexOf(prefs.speed));
   onPrefs = onPrefsChange;
   embedOptions = options;

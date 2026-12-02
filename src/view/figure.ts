@@ -102,3 +102,42 @@ export function smoothHip(cur: number | undefined, target: number, ms: MotionSta
   const k = 1 - Math.pow(1 - ms.k, 1.5);
   return cur + (target - cur) * k;
 }
+
+/**
+ * ユニフォームの絵：チームの色の地に、背番号を印刷したように描く（背中は大きく、前は小さく。少し影をつける）。
+ * 体の球（SphereGeometry）の貼り方では、絵の横の端（0 と 1）が背中、真ん中（0.5）が前になる
+ */
+const shirtCache = new Map<string, THREE.CanvasTexture>();
+export function shirtTexture(n: number, color: string): THREE.CanvasTexture {
+  const key = `${n}|${color}`;
+  const hit = shirtCache.get(key);
+  if (hit) return hit;
+  const W = 512, H = 256;
+  const t = canvasTexture(W, H, c => {
+    c.fillStyle = color;
+    c.fillRect(0, 0, W, H);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const num = (x: number, y: number, size: number) => {
+      c.font = `900 ${size}px 'Zen Maru Gothic', system-ui, sans-serif`;
+      // 布に印刷された感じ：うすい影と、少し白をくすませた文字
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      c.fillText(String(n), x + size * 0.03, y + size * 0.04);
+      c.fillStyle = 'rgba(250,250,246,0.95)';
+      c.fillText(String(n), x, y);
+    };
+    // 背中（左右の端をまたぐので両方に描く）と前
+    num(0, H * 0.46, NUMBER_PRINT.back);
+    num(W, H * 0.46, NUMBER_PRINT.back);
+    num(W * 0.5, H * 0.4, NUMBER_PRINT.front);
+    // 体の丸みの陰影を少し（上下を暗く）
+    const g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(0,0,0,0.12)'); g.addColorStop(0.35, 'rgba(0,0,0,0)'); g.addColorStop(0.75, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.18)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+  });
+  shirtCache.set(key, t);
+  return t;
+}
+/** 背番号の大きさ（絵の上のピクセル。絵の高さ 256） */
+export const NUMBER_PRINT = { back: 120, front: 58 };

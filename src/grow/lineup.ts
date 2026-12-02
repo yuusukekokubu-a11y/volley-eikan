@@ -14,6 +14,7 @@ export interface MatchPlan {
   lineup: LineupPlan | null;
   tactics: Tactics;
   /** 試合の見せ方と再生の速さ（次の試合にも引き継ぐ） */
+  /** 前の版のセーブには 'result'（結果のみ）が残っていることがある。読む側（view/common.ts の toShowMode）でハイライトに直す */
   show?: 'full' | 'highlight' | 'result';
   speed?: number;
 }

@@ -11,7 +11,7 @@ import type { Season } from '../grow/season';
 import { aceOf } from '../sim/manager';
 import { TRAITS } from '../sim/traits';
 import type { Player, Tactics } from '../sim/types';
-import { abilityRank, nextHtml, SHOW_NAME, type ShowMode, ROW_H, ROW_HEAD_H, TACTIC_NAME, TACTIC_OPTS } from './common';
+import { abilityRank, nextHtml, SHOW_MODES, SHOW_NAME, toShowMode, type ShowMode, ROW_H, ROW_HEAD_H, TACTIC_NAME, TACTIC_OPTS } from './common';
 import { bestRole, bindRows, playerRowHtml, rowHeadHtml, ROLE_SHORT, showPlayerDetail, type RowContext } from './parts/player';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -39,7 +39,7 @@ export function openPregame(h: PregameHooks) {
   let reg = s.defaultRegistration();
   let tactics: Tactics = { ...s.matchPlan.tactics };
   let lineup: Lineup | null = null;
-  let show: ShowMode = s.matchPlan.show ?? 'full';
+  let show: ShowMode = toShowMode(s.matchPlan.show);
   let tab: Tab = 'squad';
   /** 選手タブのページ：0はコートの6人とリベロ、1から控え */
   let page = 0;
@@ -232,7 +232,7 @@ export function openPregame(h: PregameHooks) {
     }
     // 下の段：見せ方と試合開始
     // 見せ方（フル／ハイライト／結果のみ）。前の試合の選び方を引き継ぐ
-    $('pgShow').innerHTML = (['full', 'highlight', 'result'] as ShowMode[]).map(k =>
+    $('pgShow').innerHTML = SHOW_MODES.map(k =>
       `<button class="pill ${show === k ? 'on' : 'ghost'}" data-show="${k}">${SHOW_NAME[k]}</button>`).join('');
     for (const b of Array.from($('pgShow').querySelectorAll<HTMLButtonElement>('button[data-show]'))) {
       b.onclick = () => { show = b.getAttribute('data-show') as ShowMode; draw(); };

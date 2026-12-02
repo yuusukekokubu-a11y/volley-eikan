@@ -5,7 +5,7 @@
 import { faceIconUrl, playerFace } from './faceIcon';
 import { FIXED_EVENTS, MONEY, TOURNAMENTS } from '../grow/constants';
 import { EQUIPMENT } from '../grow/practice';
-import { abilityRank, MOTION, nextHtml, rowsThatFit, TEAM_COLOR } from './common';
+import { abilityRank, MOTION, nextHtml, rowsThatFit, TEAM_COLOR, toShowMode } from './common';
 import { bindRows, playerRowHtml, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { REPUTATION } from '../grow/constants';
 import { POLICY, PRACTICE, type TeamPolicy } from '../grow/cards';
@@ -573,7 +573,7 @@ function watchMatch(reg: string[]) {
   $('matchScreen').classList.remove('hidden');
   const plan = season.matchPlan;
   const venue = venueOf();
-  playEmbedded(setup.options, { mode: plan.show ?? 'full', speed: plan.speed ?? 1 },
+  playEmbedded(setup.options, { mode: toShowMode(plan.show), speed: plan.speed ?? 1 },
     p => season.setMatchPlan({ ...season.matchPlan, show: p.mode, speed: p.speed }),
     outcome => {
       $('matchScreen').classList.add('hidden');

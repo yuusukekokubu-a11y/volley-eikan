@@ -3,8 +3,10 @@
 // カメラはテレビ中継のように手前の横（y が負の側）の斜め上に置く。
 
 import type { Look } from '../sim/look';
+import type { RallyRecord } from '../sim/types';
 import { Venue, type VenueKind } from './venue';
 import { buildNet } from './courtMarks';
+import { NameTags, type TagInfo } from './nameTag';
 import { DEFAULT_BOUNDS, type RollBounds } from './ballRoll';
 import * as THREE from 'three';
 import { COURT } from '../sim/constants';
@@ -88,10 +90,16 @@ export class Render3D {
     // 選手とボールはまとめて動かす入れ物に入れる（コートチェンジで180度回す）
     this.dyn.userData.court = true;
     this.scene.add(this.dyn);
+    this.scene.add(this.tags.group);
 
     this.camera.position.copy(TV_CAMERA);
     this.camera.lookAt(TV_LOOK);
   }
+
+  /** 頭の上の札（nameTag.ts） */
+  private tags = new NameTags();
+  setTagPlayers(list: (TagInfo & { id: string })[]) { this.tags.setPlayers(list); }
+  setRally(rec: RallyRecord) { this.tags.setRally(rec.events); }
 
   /** 選手の見た目（選手の ID → 部品）。持っていない選手は ID から決める */
   private looks = new Map<string, Look>();
@@ -154,6 +162,16 @@ export class Render3D {
     this.ballShadow.position.copy(v3(fr.ball.x, fr.ball.y, 0.012));
     const s = Math.max(0.5, 1 - fr.ball.z * 0.06);
     this.ballShadow.scale.set(s, s, s);
+    // 頭の上の札（動いた選手の名前と背番号）
+    this.tags.update(fr.t, id => {
+      const v = this.players.get(id);
+      if (!v) return null;
+      const p = new THREE.Vector3();
+      v.fig.root.getWorldPosition(p);
+      const pl = fr.players.find(x => x.id === id);
+      p.y += (pl?.height ?? 1.8) * 1.05;
+      return p;
+    });
     if (this.follow) this.followCamera(fr, snap ? 0 : dt);
     this.renderer.render(this.scene, this.camera);
   }

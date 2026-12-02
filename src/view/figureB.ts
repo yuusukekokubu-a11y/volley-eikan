@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { TEAM_COLOR } from './common';
 import {
-  handGoal, handSpread, makeShadow, numberSprite, placeShadow, smoothHip, trackHead, v3, type Figure,
+  handGoal, handSpread, makeShadow, placeShadow, shirtTexture, smoothHip, trackHead, v3, type Figure,
 } from './figure';
 import type { MotionState } from './motion';
 import { lookOf, partOf, type Look } from '../sim/look';
@@ -62,7 +62,8 @@ export class FigureB implements Figure {
     const F = (this.F = pl.height * SCALE);
     const s = (r: readonly [number, number, number]) => [r[0] * F, r[1] * F, r[2] * F] as const;
     const color = TEAM_COLOR[pl.team][pl.role === 'L' ? 'libero' : 'main'];
-    const shirt = new THREE.MeshLambertMaterial({ color });
+    // ユニフォーム：背番号を印刷した絵を体に貼る（前は小さく、背中は大きく。figure.ts）
+    const shirt = new THREE.MeshLambertMaterial({ map: shirtTexture(pl.number, color) });
     const shorts = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.5) });
 
     this.root.add(this.pitch);
@@ -105,9 +106,6 @@ export class FigureB implements Figure {
     for (const o of [body, shortsM, this.shoeN, this.shoeF]) o.castShadow = true;
     // 頭はまとめた形（lookParts.ts の bakeParts）ごと影を落とす
     for (const o of headParts.children) if (o instanceof THREE.Mesh && o.material !== undefined && !(o.material as THREE.Material).transparent) o.castShadow = true;
-    const label = numberSprite(pl.number, color, 0.36 * (F / 1.6));
-    label.position.set(0, B.bodyY * F, 0);
-    this.upper.add(label);
   }
 
   update(pl: PlayerFrame, ms: MotionState, fr: Frame) {

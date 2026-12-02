@@ -2,7 +2,7 @@
 // 同じ見た目・同じ色は一度だけ撮って使い回す（画像は data URL）。描画は1つの WebGL で行う。
 
 import * as THREE from 'three';
-import type { Look } from '../sim/look';
+import { lookOf, type Look } from '../sim/look';
 import type { Gender, Player, Role, TeamId } from '../sim/types';
 import { TEAM_COLOR } from './common';
 import { buildHead, mat } from './lookParts';
@@ -59,7 +59,8 @@ export function faceIconUrl(look: Look, gender: Gender, shirt: string): string {
 
 /** 選手の顔のアイコン（チームの色。リベロはリベロの色） */
 export function playerFace(p: Player, gender: Gender, team: TeamId = 'A', role?: Role): string {
-  if (!p.look) return '';
+  // 見た目を持っていない選手（試合だけを確かめるページの見本の選手など）は、3D と同じく ID から決める
+  const look = p.look ?? lookOf(p, gender);
   const shirt = TEAM_COLOR[team][role === 'L' ? 'libero' : 'main'];
-  return faceIconUrl(p.look, gender, shirt);
+  return faceIconUrl(look, gender, shirt);
 }

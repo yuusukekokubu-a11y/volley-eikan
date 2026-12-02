@@ -66,9 +66,14 @@ export function nextHtml(page: number, pages: number, attr = 'data-next'): strin
   return pages > 1 ? `<button class="pill ghost nextBtn" ${attr}>次へ（${page + 1}/${pages}）</button>` : '';
 }
 
-/** 見せ方の段階：フル（全ラリーを再生）／ハイライト（見せ場だけ再生）／結果のみ（止まる場面まで一気に進む） */
-export type ShowMode = 'full' | 'highlight' | 'result';
-export const SHOW_NAME: Record<ShowMode, string> = { full: 'フル', highlight: 'ハイライト', result: '結果のみ' };
+/** 見せ方：フル（全ラリーを再生）／ハイライト（見せ場だけ再生し、ほかは得点と一言を流す） */
+export type ShowMode = 'full' | 'highlight';
+export const SHOW_MODES: ShowMode[] = ['full', 'highlight'];
+export const SHOW_NAME: Record<ShowMode, string> = { full: 'フル', highlight: 'ハイライト' };
+/** 前の版で残した見せ方（「結果のみ」はなくした）を、今の見せ方に直す */
+export function toShowMode(v: string | null | undefined): ShowMode {
+  return v === 'full' ? 'full' : v ? 'highlight' : 'full';
+}
 /** 再生の速さ（倍） */
 export const SPEEDS = [1, 2, 4];
 
