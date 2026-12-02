@@ -3,6 +3,7 @@
 // 頭の向き：+x が顔の前、+y が上、±z が左右。大きさは頭の半径 hr に対する割合で作る。
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { partOf, type Look } from '../sim/look';
 import type { Gender } from '../sim/types';
 
@@ -226,5 +227,44 @@ export function decorateShoe(shoe: THREE.Mesh, look: Look, gender: Gender, team:
     const kneeM = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.5, 14), mat(band(knee, team)));
     kneeM.position.set(-0.2, 4.6, 0);
     shoe.add(kneeM);
+  }
+}
+
+/** まとめた部品の材質（色は頂点ごとに持つ） */
+const VERTEX_COLOR = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+/**
+ * 一緒に動く部品（頭・手・靴）を、色ごとの材質から頂点の色に直して1つの形にまとめる（描画の回数を減らす）。
+ * obj が Mesh なら、自分と子をまとめて自分の形にする。Group なら、子をまとめた1つの Mesh に置き換える。
+ * 透明なもの・絵を貼ったものはそのまま残す
+ */
+export function bakeParts(obj: THREE.Object3D) {
+  obj.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
+  const geos: THREE.BufferGeometry[] = [];
+  const done: THREE.Mesh[] = [];
+  obj.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const m = o.material as THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
+    if (Array.isArray(o.material) || m.transparent || (m as THREE.MeshLambertMaterial).map || !('color' in m)) return;
+    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone());
+    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
+    const n = geo.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = m.color.r; col[i * 3 + 1] = m.color.g; col[i * 3 + 2] = m.color.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geos.push(geo);
+    done.push(o);
+  });
+  if (geos.length < 2) return;
+  const merged = mergeGeometries(geos, false);
+  if (!merged) return;
+  for (const o of done) if (o !== obj) o.parent?.remove(o);
+  if (obj instanceof THREE.Mesh) {
+    obj.geometry = merged;
+    obj.material = VERTEX_COLOR;
+  } else {
+    obj.add(new THREE.Mesh(merged, VERTEX_COLOR));
   }
 }

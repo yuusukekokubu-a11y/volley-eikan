@@ -653,7 +653,18 @@ function layout() {
 }
 
 let last = performance.now();
+/** 1秒あたりの描画の回数（確認用） */
+let fpsNow = 0, fpsFrames = 0, fpsT0 = performance.now(), slowSeconds = 0;
+/** これより少ない描画の回数（1秒あたり）が、この秒数続いたら軽い描き方にする */
+const FPS_FLOOR = { fps: 40, seconds: 3 };
 function tick(now: number) {
+  fpsFrames++;
+  if (now - fpsT0 >= 1000) {
+    fpsNow = fpsFrames * 1000 / (now - fpsT0); fpsFrames = 0; fpsT0 = now;
+    // ラリーを再生している間、1秒あたりの描画の回数が続けて落ちたら、軽い描き方に切り替える（スマホで重くならないように）
+    slowSeconds = pb && playing && !stopped && fpsNow < FPS_FLOOR.fps ? slowSeconds + 1 : 0;
+    if (slowSeconds >= FPS_FLOOR.seconds) r3.setLowQuality();
+  }
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   r3.setSwapped(viewSwapped);
@@ -691,6 +702,8 @@ function init() {
   if (inited) return;
   inited = true;
   r3 = new Render3D($('view').querySelector('canvas')!, 'male');
+  // 確認用（開発中だけ）：描画の回数と、1秒あたりの描画の回数を見る
+  if (import.meta.env.DEV) (window as unknown as { __r3: unknown }).__r3 = { stats: () => r3.stats(), fps: () => fpsNow };
   $('btnPause').onclick = openPause;
   window.addEventListener('resize', layout);
   layout();

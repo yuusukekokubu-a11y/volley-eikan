@@ -10,7 +10,7 @@ import {
 import type { MotionState } from './motion';
 import { lookOf, partOf, type Look } from '../sim/look';
 import type { Gender } from '../sim/types';
-import { BUILD_WIDTH, buildHead, decorateHand, decorateShoe, LOOK_COLORS, mat } from './lookParts';
+import { bakeParts, BUILD_WIDTH, buildHead, decorateHand, decorateShoe, LOOK_COLORS, mat } from './lookParts';
 import type { Frame, PlayerFrame } from './playback';
 import { hipHeight } from './pose';
 
@@ -77,7 +77,9 @@ export class FigureB implements Figure {
 
     // 頭：大きめの球に、髪型・目と眉・ヘアバンド・メガネ（lookParts.ts）
     const hr = B.headR * F;
-    this.head.add(buildHead(look, gender, hr, color));
+    const headParts = buildHead(look, gender, hr, color);
+    bakeParts(headParts);
+    this.head.add(headParts);
     this.head.position.set(0.01 * F, (B.bodyY + B.bodyR[1] + B.neckGap) * F + hr, 0);
     this.upper.add(this.head);
 
@@ -87,14 +89,22 @@ export class FigureB implements Figure {
     this.handF = new THREE.Mesh(handGeo, skin);
     decorateHand(this.handN, look, gender, B.handR * F, color);
     decorateHand(this.handF, look, gender, B.handR * F, color);
+    bakeParts(this.handN);
+    bakeParts(this.handF);
     this.upper.add(this.handN, this.handF);
 
     this.shoeN = ellipsoid(s(B.shoe), SHOE, 12);
     this.shoeF = ellipsoid(s(B.shoe), SHOE, 12);
     decorateShoe(this.shoeN, look, gender, color);
     decorateShoe(this.shoeF, look, gender, color);
+    bakeParts(this.shoeN);
+    bakeParts(this.shoeF);
     this.pitch.add(this.shoeN, this.shoeF);
 
+    // 床に影を落とすのは大きな部品だけ（体・パンツ・頭・靴）。小さな飾りまで影を描くとスマホで重くなるため
+    for (const o of [body, shortsM, this.shoeN, this.shoeF]) o.castShadow = true;
+    // 頭はまとめた形（lookParts.ts の bakeParts）ごと影を落とす
+    for (const o of headParts.children) if (o instanceof THREE.Mesh && o.material !== undefined && !(o.material as THREE.Material).transparent) o.castShadow = true;
     const label = numberSprite(pl.number, color, 0.36 * (F / 1.6));
     label.position.set(0, B.bodyY * F, 0);
     this.upper.add(label);

@@ -13,6 +13,10 @@ import { Motion } from './motion';
 import type { Frame, PlayerFrame } from './playback';
 
 /** テレビ中継の角度のカメラ */
+/** 影の絵の大きさ（ピクセル）、影を落とす範囲（m、中心から）、ぼかし */
+const SHADOW = { mapSize: 1024, half: 14, blur: 4 };
+/** 軽い描き方：画面のきめの上限 */
+const LOW_QUALITY = { pixelRatio: 1.25 };
 const TV_CAMERA = v3(-1.0, -25, 12);
 const TV_LOOK = v3(0, 0.9, 1.6);
 /** 確認用の追いかけるカメラ */
@@ -66,10 +70,9 @@ export class Render3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.background = new THREE.Color('#2f5d8a');
 
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#556070', 1.6));
-    const sun = new THREE.DirectionalLight('#ffffff', 1.4);
-    sun.position.set(-6, 14, 8);
-    this.scene.add(sun);
+    // 影：会場の光のうち、影を落とす光（DirectionalLight）で選手・道具の影を床に落とす
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.setVenue('school');
     this.buildCourt();
@@ -205,10 +208,48 @@ export class Render3D {
   private venue: Venue | null = null;
   setVenue(kind: VenueKind, banners?: string[]) {
     if (this.venue?.kind === kind && JSON.stringify(this.venue.banners) === JSON.stringify(banners)) return;
-    if (this.venue) this.scene.remove(this.venue.group);
+    if (this.venue) {
+      this.scene.remove(this.venue.group);
+      for (const l of this.venue.lights) { this.scene.remove(l); if (l instanceof THREE.DirectionalLight) this.scene.remove(l.target); }
+    }
     this.venue = new Venue(kind, banners);
     this.scene.add(this.venue.group);
+    for (const l of this.venue.lights) {
+      this.scene.add(l);
+      if (l instanceof THREE.DirectionalLight) {
+        this.scene.add(l.target);
+        // コートのまわりだけに影を落とす（影の絵の大きさは SHADOW）
+        l.castShadow = true;
+        l.shadow.mapSize.set(SHADOW.mapSize, SHADOW.mapSize);
+        const c = l.shadow.camera;
+        c.left = -SHADOW.half; c.right = SHADOW.half; c.top = SHADOW.half; c.bottom = -SHADOW.half;
+        c.near = 1; c.far = 60;
+        l.shadow.bias = -0.0005;
+        l.shadow.normalBias = 0.02;
+        l.shadow.radius = SHADOW.blur;
+        c.updateProjectionMatrix();
+      }
+    }
     this.scene.background = new THREE.Color(kind === 'arena' ? '#1b1f26' : '#5d6168');
+  }
+
+  /**
+   * 軽い描き方にする（スマホで描画が追いつかない時）：影を描かず、画面のきめを少し粗くする。
+   * 見た目は少し落ちるが、動きがなめらかなほうを優先する
+   */
+  private low = false;
+  setLowQuality() {
+    if (this.low) return;
+    this.low = true;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW_QUALITY.pixelRatio));
+    this.renderer.shadowMap.enabled = false;
+    this.scene.traverse(o => { if (o instanceof THREE.Mesh) for (const m of [o.material].flat()) (m as THREE.Material).needsUpdate = true; });
+    this.resize(this.size.w, this.size.h);
+  }
+
+  /** 確認用：1回の描画の回数と三角形の数（スマホで重くならないかの目安） */
+  stats(): { calls: number; triangles: number } {
+    return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
   }
 
   /** 得点板の数字 */

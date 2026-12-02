@@ -20,7 +20,7 @@ export interface Figure {
 export const SKIN = new THREE.MeshLambertMaterial({ color: '#f1c7a1' });
 
 export function makeShadow(): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CircleGeometry(0.32, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 }));
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.32, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.16, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   return m;
 }

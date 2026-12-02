@@ -5,6 +5,46 @@
 
 import * as THREE from 'three';
 import { canvasTexture, v3 } from './figure';
+import { buildSchool } from './venueSchool';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/**
+ * 止まっている背景の部品を、同じ材質ごとに1つにまとめる（描画の回数を減らして、スマホで重くならないように）。
+ * 透明なもの・数の多い同じ形（InstancedMesh）・得点板（keep）はそのまま
+ */
+function mergeStatic(g: THREE.Group, keep: THREE.Object3D) {
+  g.updateMatrixWorld(true);
+  const keepSet = new Set<THREE.Object3D>();
+  keep.traverse(o => keepSet.add(o));
+  const buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; cast: boolean; recv: boolean }>();
+  const remove: THREE.Mesh[] = [];
+  g.traverse(o => {
+    if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || keepSet.has(o)) return;
+    const m = o.material as THREE.Material;
+    // 透明なものは、重ねる順番が変わっても見え方の同じ「足し合わせる光」だけまとめる
+    if (Array.isArray(o.material) || (m.transparent && m.blending !== THREE.AdditiveBlending)) return;
+    const geo = o.geometry.index ? o.geometry.clone() : null;
+    if (!geo) return;
+    geo.applyMatrix4(o.matrixWorld);
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    const b = buckets.get(m) ?? { geos: [], cast: false, recv: false };
+    b.geos.push(geo); b.cast ||= o.castShadow; b.recv ||= o.receiveShadow;
+    buckets.set(m, b);
+    remove.push(o);
+  });
+  for (const o of remove) o.parent?.remove(o);
+  // まとめたものは、もとの入れ子の位置を使わず、そのまま g に置く（g の位置は動かさない）
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+  for (const [m, b] of buckets) {
+    const merged = mergeGeometries(b.geos, false);
+    if (!merged) continue;
+    merged.applyMatrix4(inv);
+    const mesh = new THREE.Mesh(merged, m);
+    mesh.castShadow = b.cast;
+    mesh.receiveShadow = b.recv;
+    g.add(mesh);
+  }
+}
 
 export type VenueKind = 'school' | 'arena';
 
@@ -125,28 +165,49 @@ class ScoreBoard {
 export class Venue {
   group = new THREE.Group();
   private board: ScoreBoard;
+  /** この会場の光（全体の明るさと、影を落とす光） */
+  lights: THREE.Light[] = [];
   /** banners：横断幕の文字（省くと VENUE の文字） */
   constructor(readonly kind: VenueKind, readonly banners?: string[]) {
     const V = VENUE[kind];
     const arena = kind === 'arena';
     const g = this.group;
     const at = (o: THREE.Object3D, x: number, y: number, z: number) => { o.position.copy(v3(x, y, z)); g.add(o); return o; };
+    if (!arena) {
+      // 自校の体育館は venueSchool.ts で作り込む
+      const r = buildSchool(g, banners ?? V.banners);
+      this.lights = r.lights;
+      this.board = new ScoreBoard(false);
+      at(this.board.group, ...r.boardPos);
+      this.board.group.traverse(o => { o.castShadow = true; });
+      mergeStatic(g, this.board.group);
+      return;
+    }
+    // 大会の会場：明るい照明（上から）
+    const hemi = new THREE.HemisphereLight('#ffffff', '#4a5060', 1.55);
+    const top = new THREE.DirectionalLight('#ffffff', 1.3);
+    top.position.copy(v3(-3, 6, 20));
+    top.target.position.copy(v3(0, 0, 0));
+    this.lights = [hemi, top];
 
     // ---------- 床とコートの面 ----------
     const floorTex = plankTexture(V.floor, V.plank);
     floorTex.repeat.set(10, 6);
     const floor = plane(V.sideWall * 2, V.farWall + 30, new THREE.MeshLambertMaterial({ map: floorTex }));
     floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
     at(floor, 0, (V.farWall - 30) / 2, -0.012);
     if (V.freeZone) {
       const fz = plane(26, 15, lambert(V.freeZone));
       fz.rotation.x = -Math.PI / 2;
+      fz.receiveShadow = true;
       at(fz, 0, 0, -0.008);
     }
     const courtTex = arena ? null : plankTexture(V.court, V.plank);
     if (courtTex) courtTex.repeat.set(5, 3);
     const court = plane(18, 9, courtTex ? new THREE.MeshLambertMaterial({ map: courtTex }) : lambert(V.court));
     court.rotation.x = -Math.PI / 2;
+    court.receiveShadow = true;
     at(court, 0, 0, -0.004);
 
     // ---------- 奥の壁（y = farWall）と左右の壁（x = ±sideWall） ----------
@@ -243,6 +304,7 @@ export class Venue {
       l.rotation.x = Math.PI / 2;
       at(l, x, V.farWall - 3, V.wallH - 0.2);
     }
+    mergeStatic(g, this.board.group);
   }
 
   setScore(a: number, b: number, setsA: number, setsB: number) {
