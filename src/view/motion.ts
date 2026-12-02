@@ -3,14 +3,25 @@
 // 数値だけを返し、Three.js は使わない。
 
 import type { Frame, PlayerFrame } from './playback';
-import { blendJoints, targetJoints, type Joints } from './pose';
+import { Gait, type FootOut } from './gait';
+import { blendJoints, FIG, targetJoints, type Joints } from './pose';
 
 /** 待機中の足踏みの速さ（ラジアン/秒。2πで左右1回ずつ） */
 const IDLE_STEP_RATE = 7.5;
 /** 関節の動きを目標に寄せる速さ（1秒あたり） */
 const BLEND_RATE = 14;
-/** 体の向きを目標に寄せる速さ（1秒あたり） */
+/** 体の向きを目標に寄せる速さ（1秒あたり）と、向きを変える速さの上限（ラジアン/秒。くるっと回らないように） */
 const FACE_RATE = 9;
+const TURN_MAX = 7;
+/**
+ * 走る時の体の向き：この距離より短い移動は、ボールの方を向いたまま横歩き・後ろ歩きで動く（サイドステップ・バックステップ）。
+ * 長い移動は進む方を向いて走る
+ */
+const SIDE_STEP_MAX = 2.4;
+/** 走り出し・止まる時の体の沈み（加速度 1m/s² あたりの膝の曲げ、上限）と、止まる時に上体を起こす上限 */
+const BRACE = { kneePerAcc: 0.028, kneeMax: 0.45, leanBackMax: 0.12 };
+/** 足の運びの効き（床に足を止めておく形）を入れたり外したりする速さ（1秒あたり） */
+const GAIT_RATE = 12;
 
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export const clampN = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -37,6 +48,11 @@ export interface MotionState {
   runAmt: number;
   /** 待機中の足踏み・体の揺れの位相（選手ごとにずれる） */
   idlePhase: number;
+  /** 足の運び（gait.ts）：体から見た足の位置と高さ [手前の足, 奥の足]、効き（0〜1。跳んでいる・飛び込んでいる時は0） */
+  feet: [FootOut, FootOut];
+  gaitW: number;
+  /** 一歩の途中の足の上がり具合（0〜1。体の上下の弾みに使う） */
+  stepUp: number;
 }
 
 export class Motion {
@@ -44,33 +60,46 @@ export class Motion {
   private runPhase = 0;
   yaw: number;
   private idle: number;
+  private gait = new Gait();
+  private gaitW = 1;
+  /** 人形の大きさ（m） */
+  private F: number;
 
   constructor(pl: PlayerFrame) {
     this.yaw = pl.team === 'A' ? 0 : Math.PI;
     let h = 0;
     for (const ch of pl.id) h = (h * 31 + ch.charCodeAt(0)) % 1000;
     this.idle = h / 159;
+    this.F = pl.height * FIG.scale;
   }
 
   update(pl: PlayerFrame, dt: number, fr: Frame): MotionState {
-    // 走る脚の振り：進んだ距離で位相を進める。速いほど歩幅が大きい
-    const stride = 0.55 + 0.17 * pl.speed;
-    this.runPhase += (pl.speed * dt * Math.PI) / stride;
     const target = targetJoints(pl, this.runPhase);
     const k = dt === 0 ? 0 : 1 - Math.exp(-BLEND_RATE * dt);
     this.joints = !this.joints || dt === 0 ? target : blendJoints(this.joints, target, k);
     const j = { ...this.joints };
 
-    // 体の向き
+    // 体の向き（向きを変える速さには上限がある）
     const want = desiredYaw(this.yaw, pl, fr);
-    this.yaw = dt === 0 ? want : this.yaw + wrap(want - this.yaw) * (1 - Math.exp(-FACE_RATE * dt));
+    if (dt === 0) this.yaw = want;
+    else {
+      const turn = wrap(want - this.yaw) * (1 - Math.exp(-FACE_RATE * dt));
+      this.yaw = wrap(this.yaw + clampN(turn, -TURN_MAX * dt, TURN_MAX * dt));
+    }
     const cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
 
-    // 加速で前傾、減速で後ろに重心。横への加速では内側へ傾く
+    // 加速で前傾、減速で上体を起こす（後ろへは倒れすぎない）。横への加速では内側へ傾く
     const fwdAcc = pl.ax * cos + pl.ay * sin;
     const sideAcc = -pl.ax * sin + pl.ay * cos;
-    let lean = j.lean + clampN(fwdAcc * 0.05, -0.32, 0.32);
+    let lean = j.lean + clampN(fwdAcc * 0.05, -BRACE.leanBackMax, 0.32);
     const roll = clampN(sideAcc * 0.035, -0.2, 0.2);
+    // 走り出し（蹴り出し）と止まる時（踏ん張り）は膝を曲げて沈む
+    const grounded = pl.jumpPhase === 'none' && pl.pose !== 'dive';
+    if (grounded) {
+      const acc = Math.hypot(pl.ax, pl.ay);
+      const sink = Math.min(BRACE.kneeMax, acc * BRACE.kneePerAcc);
+      j.kneeN += sink; j.kneeF += sink; j.thighN += sink * 0.5; j.thighF += sink * 0.5;
+    }
 
     // 待機中もわずかに重心を揺らす
     const still = pl.pose === 'ready' && pl.speed < 0.3 && pl.jumpPhase === 'none';
@@ -88,9 +117,28 @@ export class Motion {
       const rel = wrap(Math.atan2(fr.ball.y - pl.y, fr.ball.x - pl.x) - this.yaw);
       twist = clampN(rel * 0.3, -0.45, 0.45);
     }
-    const running = pl.speed > 0.5 && pl.jumpPhase === 'none' && pl.pose !== 'dive';
+    const running = pl.speed > 0.5 && grounded;
     const runAmt = running ? Math.min(1.2, pl.speed / 4.5) : 0;
-    return { j, yaw: this.yaw, lean, roll, twist, still, sway, air: pl.jumpPhase === 'air', k, runPhase: this.runPhase, runAmt, idlePhase: fr.t * IDLE_STEP_RATE + this.idle * 2.1 };
+
+    // 足の運び：床に着いている間は足を床に止めておき、一歩ずつ踏み出す。跳ぶ・飛び込む時は脚の角度どおり
+    const F = this.F;
+    const thigh = FIG.thigh * F, shin = FIG.shin * F;
+    const footX = (t: number, kn: number) => (thigh * Math.sin(t) + shin * Math.sin(t - kn)) * FIG.stride + 0.02 * F;
+    // 止まった時の足の位置：構え（脚の角度）どおりの前後、走っている時は体の真下
+    const homeFwd = (t: number, kn: number) => (runAmt > 0 ? 0.02 * F : footX(t, kn));
+    const home: [{ fwd: number; side: number }, { fwd: number; side: number }] = [
+      { fwd: homeFwd(j.thighN, j.kneeN), side: -FIG.hipSide * F },
+      { fwd: homeFwd(j.thighF, j.kneeF), side: FIG.hipSide * F },
+    ];
+    if (!grounded) this.gait.reset();
+    const feet = this.gait.update(grounded ? dt : 0, pl.x, pl.y, pl.vx, pl.vy, this.yaw, home);
+    this.gaitW = dt === 0 ? (grounded ? 1 : 0) : this.gaitW + ((grounded ? 1 : 0) - this.gaitW) * (1 - Math.exp(-GAIT_RATE * dt));
+    // 脚と腕の振りは足の運びに合わせる（手前の足が前に出る時に奥の腕が前へ）
+    this.runPhase = this.gait.phase;
+    return {
+      j, yaw: this.yaw, lean, roll, twist, still, sway, air: pl.jumpPhase === 'air', k, runPhase: this.runPhase, runAmt,
+      idlePhase: fr.t * IDLE_STEP_RATE + this.idle * 2.1, feet, gaitW: this.gaitW, stepUp: this.gait.stepUp,
+    };
   }
 }
 
@@ -104,7 +152,10 @@ function desiredYaw(cur: number, pl: PlayerFrame, fr: Frame): number {
     if (pl.pose === 'receive' || pl.pose === 'dig' || pl.pose === 'cover') return forward + wrap(a - forward) * 0.55;
     return a;
   }
-  if (pl.speed > 2.0) return Math.atan2(pl.vy, pl.vx);
+  // 長い移動・助走・飛び込みは進む方を向いて走る。短い移動はボール（見えなければネット）の方を向いたまま
+  const longRun = pl.moveLen > SIDE_STEP_MAX || pl.moveKind === 'approach' || pl.moveKind === 'dive';
+  if (pl.speed > 2.0 && longRun) return Math.atan2(pl.vy, pl.vx);
   if (fr.ballVisible && Math.hypot(fr.ball.x - pl.x, fr.ball.y - pl.y) > 0.5) return toward(fr.ball.x, fr.ball.y);
+  if (pl.speed > 0.5) return forward;
   return cur;
 }

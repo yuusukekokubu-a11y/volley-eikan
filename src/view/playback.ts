@@ -49,6 +49,8 @@ export interface PlayerFrame {
   moveKind: MoveKind;
   /** 移動の中の進み具合 0〜1 */
   moveT: number;
+  /** 今の移動の距離（m。動いていなければ0） */
+  moveLen: number;
   jumpPhase: JumpPhase;
   /** ジャンプの段階の中の進み具合 0〜1 */
   jumpT: number;
@@ -193,9 +195,11 @@ export class Playback {
       const seg = this.segOf(id, t);
       let moveKind: MoveKind = 'none';
       let moveT = 0;
+      let moveLen = 0;
       if (seg && seg.dur > 0 && t <= seg.t + seg.dur) {
         moveKind = seg.kind;
         moveT = (t - seg.t) / seg.dur;
+        moveLen = Math.hypot(seg.to.x - seg.from.x, seg.to.y - seg.from.y);
       }
 
       let z = 0;
@@ -256,7 +260,7 @@ export class Playback {
       }
       return {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
-        x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed: Math.hypot(vx, vy), moveKind, moveT,
+        x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed: Math.hypot(vx, vy), moveKind, moveT, moveLen,
         jumpPhase, jumpT, contact, faceTo, ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });

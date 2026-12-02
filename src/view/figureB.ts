@@ -12,13 +12,13 @@ import { lookOf, partOf, type Look } from '../sim/look';
 import type { Gender } from '../sim/types';
 import { bakeParts, BUILD_WIDTH, buildHead, decorateHand, decorateShoe, LOOK_COLORS, mat } from './lookParts';
 import type { Frame, PlayerFrame } from './playback';
-import { hipHeight } from './pose';
+import { FIG, hipHeight } from './pose';
 
-/** 人形の大きさ＝身長×この値。各部は人形の大きさ F に対する割合 */
-const SCALE = 0.88;
+/** 人形の大きさ＝身長×FIG.scale。各部は人形の大きさ F に対する割合（脚の長さと足の間隔は pose.ts の FIG） */
+const SCALE = FIG.scale;
 const B = {
-  thigh: 0.165, shin: 0.165,   // 見えない脚
-  hipSide: 0.09,
+  thigh: FIG.thigh, shin: FIG.shin,   // 見えない脚
+  hipSide: FIG.hipSide,
   bodyY: 0.2, bodyR: [0.17, 0.22, 0.155] as const,  // 体（だ円体）の中心の高さ（腰から）と半径
   shortsY: 0.04, shortsR: [0.165, 0.1, 0.15] as const,
   headR: 0.17, neckGap: 0.01,
@@ -32,7 +32,7 @@ const B = {
  *   crouch：しゃがみ・踏み込みで体が沈む量、stride：靴の前後の振り、lift：靴の持ち上げ、
  *   bob：走る時の一歩ごとの体の上下（人形の大きさに対する割合）、handBack：手を後ろへ引いた時に腕を長く見せる量
  */
-const EXAG = { crouch: 2.2, minHip: 0.3, stride: 1.7, lift: 1.8, bob: 0.07, handBack: 1.35 };
+const EXAG = { crouch: 2.2, minHip: 0.3, stride: FIG.stride, lift: 1.8, bob: 0.07, handBack: 1.35 };
 /** 待っている間（棒立ちに見えないように）：足踏みで靴を上げる高さ、体の左右の揺れ・上下の弾み（人形の大きさに対する割合） */
 const IDLE = { stepLift: 0.035, sway: 0.025, bob: 0.012 };
 
@@ -119,7 +119,8 @@ export class FigureB implements Figure {
     const bent = hipHeight(j, thigh, shin);
     const sunk = Math.max(straight * EXAG.minHip, straight - (straight - bent) * EXAG.crouch);
     const idleS = ms.still ? Math.sin(ms.idlePhase) : 0;
-    const bob = EXAG.bob * F * ms.runAmt * Math.abs(Math.sin(ms.runPhase)) + (ms.still ? IDLE.bob * F * Math.abs(idleS) : 0);
+    // 一歩ごとの弾み：足を上げている間に体が少し浮く
+    const bob = EXAG.bob * F * ms.runAmt * ms.stepUp + (ms.still ? IDLE.bob * F * Math.abs(idleS) : 0);
     this.hipY = smoothHip(this.hipY, ms.air ? straight : sunk, ms);
     this.pitch.position.set(0, this.hipY + bob, ms.sway + (ms.still ? IDLE.sway * F * idleS : 0));
     this.pitch.rotation.z = -j.pitch;
@@ -131,14 +132,17 @@ export class FigureB implements Figure {
     });
     const fN = fk(j.thighN, j.kneeN), fF = fk(j.thighF, j.kneeF);
     const ground = ms.air ? Math.min(fN.y, fF.y) : -(this.hipY + bob);
-    const foot = (shoe: THREE.Mesh, f: { x: number; y: number }, t: number, k: number, side: number, low: number) => {
+    // 床に着いている間は足の運び（motion.ts・gait.ts）で床に止めた位置に置き、跳ぶ・飛び込む時は脚の角度どおりに置く
+    const foot = (shoe: THREE.Mesh, f: { x: number; y: number }, t: number, k: number, side: number, low: number, g: { fwd: number; side: number; lift: number }) => {
       const lift = (f.y - low) * EXAG.lift;
-      shoe.position.set(f.x * EXAG.stride + 0.02 * F, ground + lift + B.shoe[1] * F, side * B.hipSide * F);
-      shoe.rotation.z = (t - k) * 0.6;
+      const w = ms.gaitW;
+      const x = f.x * EXAG.stride + 0.02 * F, z = side * B.hipSide * F;
+      shoe.position.set(x + (g.fwd - x) * w, ground + lift * (1 - w) + g.lift * w + B.shoe[1] * F, z + (-g.side - z) * w);
+      shoe.rotation.z = (t - k) * 0.6 * (1 - w) + g.lift * 2.5 * w;
     };
     const low = Math.min(fN.y, fF.y);
-    foot(this.shoeN, fN, j.thighN, j.kneeN, 1, low);
-    foot(this.shoeF, fF, j.thighF, j.kneeF, -1, low);
+    foot(this.shoeN, fN, j.thighN, j.kneeN, 1, low, ms.feet[0]);
+    foot(this.shoeF, fF, j.thighF, j.kneeF, -1, low, ms.feet[1]);
     // 待っている間は、左右の靴を交互に小さく上げて足踏みする
     if (ms.still) {
       this.shoeN.position.y += IDLE.stepLift * F * Math.max(0, idleS);

@@ -22,6 +22,9 @@ export interface Joints {
 
 const PI = Math.PI;
 
+/** 人形の大きさ＝身長×scale。脚の長さ・左右の足の間隔は人形の大きさに対する割合。stride：靴の前後の振りを大きく見せる倍率 */
+export const FIG = { scale: 0.88, thigh: 0.165, shin: 0.165, hipSide: 0.09, stride: 1.7 };
+
 /** 決まったポーズ（脚と上体） */
 export const LEG_POSES = {
   ready: { thigh: 0.35, knee: 0.65, lean: 0.15 },     // 待機：軽く膝を曲げる
