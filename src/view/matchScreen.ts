@@ -15,6 +15,7 @@ import { TRAITS } from '../sim/traits';
 import type { AttackTactic, BlockTactic, Gender, Player, RallyRecord, ReceiveTactic, Role, Tactics, TeamId, TeamState } from '../sim/types';
 import { HIGHLIGHT, PLAYBACK_RATE, rowsThatFit, SHOW_NAME, SPEEDS, TACTIC_NAME, TACTIC_OPTS, type ShowMode } from './common';
 import { isHighlight } from './highlight';
+import type { VenueKind } from './venue';
 import { Playback, pointText } from './playback';
 import { bindRows, playerRowHtml, ROLE_SHORT, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
 import { Render3D } from './render3d';
@@ -218,6 +219,9 @@ function updateHud() {
   $('setInfo').textContent = `${setPart}　セット ${match.setsWon.A}-${match.setsWon.B}`;
   const dots = (n: number) => '●'.repeat(n) + '○'.repeat(Math.max(0, MATCH.timeouts - n));
   // タイムアウトの残り（両チーム。チームの色の丸）
+  // 体育館の得点板（左に見えているチームを左に）
+  const L: TeamId = viewSwapped ? 'B' : 'A', R: TeamId = viewSwapped ? 'A' : 'B';
+  r3.setScore(shownScore[L], shownScore[R], match.setsWon[L], match.setsWon[R]);
   $('toInfo').innerHTML = game ? `タイムアウト <span class="toA">${dots(game.timeoutsLeft.A)}</span> <span class="toB">${dots(game.timeoutsLeft.B)}</span>` : '';
 }
 
@@ -709,15 +713,19 @@ function openPause() {
   playing = false;
   const draw = () => {
     const seg = (key: string, list: [string, string][], cur: string) =>
-      `<div class="prow2"><span class="pl">${key === 'speed' ? '速さ' : key === 'mode' ? '見せ方' : '男女'}</span>${list.map(([v, n]) =>
+      `<div class="prow2"><span class="pl">${key === 'speed' ? '速さ' : key === 'mode' ? '見せ方' : key === 'venue' ? '会場' : '男女'}</span>${list.map(([v, n]) =>
         `<button class="pp ${v === cur ? 'on' : ''}" data-${key}="${v}">${n}</button>`).join('')}</div>`;
     $('pauseBox').innerHTML = `<div class="ph">ポーズ</div>
       ${seg('speed', SPEEDS.map((v, i) => [String(i), `${v}倍`] as [string, string]), String(speedIdx))}
       ${seg('mode', (['full', 'highlight', 'result'] as ShowMode[]).map(m => [m, SHOW_NAME[m]] as [string, string]), mode)}
       ${embed ? '' : seg('gender', [['male', '男子'], ['female', '女子']], gender)}
+      ${embed ? '' : seg('venue', [['school', '自校の体育館'], ['arena', '大会の会場']], venueKind)}
       <div class="pbtns"><button id="pauseBack" class="pp go">試合に戻る</button></div>`;
     for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-speed]'))) b.onclick = () => { speedIdx = Number(b.dataset.speed); savePrefs(); draw(); };
     for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-mode]'))) b.onclick = () => { mode = b.dataset.mode as ShowMode; savePrefs(); draw(); };
+    for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-venue]'))) {
+      b.onclick = () => { venueKind = b.dataset.venue as VenueKind; r3.setVenue(venueKind); updateHud(); draw(); };
+    }
     for (const b of Array.from($('pauseBox').querySelectorAll<HTMLButtonElement>('button[data-gender]'))) {
       b.onclick = () => {
         if (b.dataset.gender === gender) return;
@@ -732,6 +740,9 @@ function openPause() {
   draw();
   $('pause').classList.remove('hidden');
 }
+
+/** 試合だけを確かめるページで見る会場 */
+let venueKind: VenueKind = 'school';
 
 /** 速さと見せ方（次の試合にも引き継ぐ） */
 export interface ViewPrefs { mode: ShowMode; speed: number }
@@ -750,9 +761,10 @@ export function startStandalone() {
  * 育成の中で試合を見る：決めた設定で、すぐに第1セットから始める（試合前の設定は育成の試合前の画面で済ませている）。
  * 終わって「育成に戻る」を押すと onDone に結果を渡す
  */
-export function playEmbedded(options: MatchOptions, prefs: ViewPrefs, onPrefsChange: (p: ViewPrefs) => void, onDone: (o: MatchOutcome) => void) {
+export function playEmbedded(options: MatchOptions, prefs: ViewPrefs, onPrefsChange: (p: ViewPrefs) => void, onDone: (o: MatchOutcome) => void, venue: VenueKind = 'school') {
   embed = true;
   init();
+  r3.setVenue(venue);
   mode = prefs.mode;
   speedIdx = Math.max(0, SPEEDS.indexOf(prefs.speed));
   onPrefs = onPrefsChange;

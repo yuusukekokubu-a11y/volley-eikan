@@ -394,12 +394,14 @@ function showMessages(list: Message[], then: () => void) {
 function openBranch() {
   const o = season.branchOffer!;
   const NAMES = ['上の道', '真ん中の道', '下の道'];
-  const road = (i: number) => `<div style="display:flex;gap:10px;align-items:center"><b style="width:84px;font-size:13px">${NAMES[i] ?? `${i + 1}本目`}</b>${o.roads[i].map((p, k) => {
-    const d = season.board[o.start + k];
-    return `<div style="display:flex;flex-direction:column;align-items:center;gap:2px"><small>${d.month}/${d.day}</small>${magnet(p, '')}<small style="font-size:10px">${panelLabel(p)}</small></div>`;
-  }).join('')}</div>`;
+  const days = o.roads[0].map((_, k) => season.board[o.start + k]);
+  // 日付は上に一度だけ。道ごとに1行（マグネットとマスの名前）
+  const cell = 'display:flex;flex-direction:column;align-items:center;width:52px';
+  const head = `<div style="display:flex;gap:4px;align-items:center"><b style="width:84px"></b>${days.map(d => `<small style="${cell}">${d.month}/${d.day}</small>`).join('')}</div>`;
+  const road = (i: number) => `<div style="display:flex;gap:4px;align-items:center"><b style="width:84px;font-size:13px">${NAMES[i] ?? `${i + 1}本目`}</b>${o.roads[i].map(p =>
+    `<div style="${cell}">${magnet(p, '')}<small style="font-size:10px">${panelLabel(p)}</small></div>`).join('')}</div>`;
   $('modalBox').innerHTML = `<div class="who">分かれ道</div><div class="text">どの道を通りますか</div>
-    ${o.roads.map((_, i) => road(i)).join('')}
+    ${head}${o.roads.map((_, i) => road(i)).join('')}
     <div class="choices">${o.roads.map((_, i) => `<button data-lane="${i}">${NAMES[i] ?? `${i + 1}本目`}</button>`).join('')}</div>`;
   $('modal').classList.remove('hidden');
   for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-lane]'))) {
@@ -567,7 +569,9 @@ function watchMatch(reg: string[]) {
     outcome => {
       $('matchScreen').classList.add('hidden');
       afterMatch(season.finishMatch(outcome, setup.registered));
-    });
+    },
+    // 練習試合は自校の体育館、大会は大きな会場
+    season.pendingMatch?.kind === 'practice' ? 'school' : 'arena');
 }
 
 /** 試合の後：結果を見せ、続けて試合があれば（本戦）次の試合前へ */

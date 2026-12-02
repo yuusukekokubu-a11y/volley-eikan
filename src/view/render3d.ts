@@ -3,6 +3,7 @@
 // カメラはテレビ中継のように手前の横（y が負の側）の斜め上に置く。
 
 import type { Look } from '../sim/look';
+import { Venue, type VenueKind } from './venue';
 import * as THREE from 'three';
 import { COURT } from '../sim/constants';
 import type { Gender } from '../sim/types';
@@ -70,6 +71,7 @@ export class Render3D {
     sun.position.set(-6, 14, 8);
     this.scene.add(sun);
 
+    this.setVenue('school');
     this.buildCourt();
     this.scene.add(this.net);
     this.buildNet();
@@ -199,14 +201,22 @@ export class Render3D {
     return new FigureB(pl, this.gender, this.looks.get(pl.id));
   }
 
+  /** 体育館の背景（練習試合は自校の体育館、大会は大きな会場） */
+  private venue: Venue | null = null;
+  setVenue(kind: VenueKind) {
+    if (this.venue?.kind === kind) return;
+    if (this.venue) this.scene.remove(this.venue.group);
+    this.venue = new Venue(kind);
+    this.scene.add(this.venue.group);
+    this.scene.background = new THREE.Color(kind === 'arena' ? '#1b1f26' : '#5d6168');
+  }
+
+  /** 得点板の数字 */
+  setScore(a: number, b: number, setsA: number, setsB: number) {
+    this.venue?.setScore(a, b, setsA, setsB);
+  }
+
   private buildCourt() {
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 15), new THREE.MeshLambertMaterial({ color: '#3c7d5a' }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.copy(v3(0, 0.5, -0.01));
-    this.scene.add(floor);
-    const court = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), new THREE.MeshLambertMaterial({ color: '#d9874a' }));
-    court.rotation.x = -Math.PI / 2;
-    this.scene.add(court);
     const lineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
     const line = (x0: number, y0: number, x1: number, y1: number) => {
       const len = Math.hypot(x1 - x0, y1 - y0);

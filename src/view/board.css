@@ -323,3 +323,6 @@ button:disabled { cursor: default; }
 .pgLib .pgm.hasFace .dot .num { background: var(--mg-yellow); color: var(--wb-ink); }
 .pgm.hasFace .dot { width: 40px; height: 40px; }
 .grads .gface { width: 28px; height: 28px; border-radius: 50%; display: block; background: rgba(28, 34, 48, 0.06); }
+
+/* 分かれ道の紙：詰めて1画面に収める */
+#modalBox .mg { flex: 0 0 auto; }

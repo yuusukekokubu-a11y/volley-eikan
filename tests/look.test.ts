@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOOK_PARTS, makeLook, partOf } from '../src/sim/look';
-import { enroll } from '../src/grow/roster';
+import { enroll, graduate } from '../src/grow/roster';
 import { makeSchoolPlayers } from '../src/grow/school';
 import { MIGRATIONS } from '../src/grow/save';
 import { Rng } from '../src/sim/rng';
@@ -38,6 +38,15 @@ describe('選手の見た目', () => {
     const c = makeSchoolPlayers({ id: 's1', strength: 50 }, 'male', 9, 2, 1);
     expect(a.map(p => p.look)).toEqual(b.map(p => p.look));
     expect(a.map(p => p.look)).not.toEqual(c.map(p => p.look));
+  });
+
+  it('卒業生の記録にも見た目を残す（卒業生の名簿の顔）', () => {
+    const sq: Squad = { players: [], captainId: null };
+    enroll(sq, -2, 'male', new Rng(5));
+    const looks = sq.players.map(p => p.look);
+    const g = graduate(sq, 1);
+    expect(g.length).toBe(looks.length);
+    expect(g.map(x => x.look)).toEqual(looks);
   });
 
   it('知らない部品の名前・持っていない種類は、その種類の1つ目として描く', () => {
