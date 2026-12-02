@@ -14,7 +14,7 @@ export const VENUE = {
     floor: '#d6a868', plank: 'rgba(120, 70, 30, 0.18)', court: '#d9a96c', freeZone: null as string | null,
     farWall: 8.5, sideWall: 15.5, wallH: 9, wall: '#ece6d6', wainscot: '#b98b55', wainscotH: 1.6,
     galleryZ: 2.9, rail: '#6d7682', window: '#bfd8ec', light: '#fff6dc',
-    banners: ['一球入魂', '全員バレー', '感謝'],
+    banners: ['自校バレー部', '一球入魂', '全員バレー'],
     bannerColor: '#fbfbf6', bannerInk: '#1c2230',
   },
   arena: {
@@ -63,7 +63,10 @@ function bannerTexture(text: string, bg: string, ink: string): THREE.CanvasTextu
     c.lineWidth = 6;
     c.strokeRect(3, 3, 506, 122);
     c.fillStyle = ink;
-    c.font = "bold 78px 'Yomogi', 'Zen Maru Gothic', sans-serif";
+    // 長い文字（学校の名前など）は、幕に収まるまで小さくする
+    let size = 78;
+    c.font = `bold ${size}px 'Yomogi', 'Zen Maru Gothic', sans-serif`;
+    while (size > 30 && c.measureText(text).width > 470) { size -= 4; c.font = `bold ${size}px 'Yomogi', 'Zen Maru Gothic', sans-serif`; }
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(text, 256, 68);
@@ -122,7 +125,8 @@ class ScoreBoard {
 export class Venue {
   group = new THREE.Group();
   private board: ScoreBoard;
-  constructor(readonly kind: VenueKind) {
+  /** banners：横断幕の文字（省くと VENUE の文字） */
+  constructor(readonly kind: VenueKind, readonly banners?: string[]) {
     const V = VENUE[kind];
     const arena = kind === 'arena';
     const g = this.group;
@@ -176,7 +180,7 @@ export class Venue {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.0, 0.04), railMat);
       at(post, x, railY, railZ - 0.5);
     }
-    V.banners.forEach((text, i) => {
+    (banners ?? V.banners).forEach((text, i) => {
       const b = plane(4.2, 1.05, new THREE.MeshLambertMaterial({ map: bannerTexture(text, V.bannerColor, V.bannerInk) }));
       at(b, (i - 1) * 6.5, railY - 0.05, railZ - 0.62);
     });

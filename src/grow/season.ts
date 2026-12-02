@@ -1264,7 +1264,7 @@ function trainingDef(def: EventDef, cands: Player[]): EventDef {
 function makeTrainingTrait(def: EventDef, p: Player, traitIds: string[]): PendingEvent {
   return {
     def: { ...def, special: 'trainingTrait', speaker: undefined, choices: traitIds.map(id => ({ label: TRAITS[id]?.name ?? id, effects: [] })) },
-    groupIds: [p.id], traitIds, text: '',
+    groupIds: [p.id], traitIds, text: TRAINING_TEXT.ask,
   };
 }
 

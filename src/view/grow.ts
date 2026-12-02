@@ -3,7 +3,7 @@
 // 部員の一覧は「部員」で全画面に切り替える。買い物・方針・大会・卒業生・セーブ・最初からは「メニュー」に。
 
 import { faceIconUrl, playerFace } from './faceIcon';
-import { FIXED_EVENTS, MONEY } from '../grow/constants';
+import { FIXED_EVENTS, MONEY, TOURNAMENTS } from '../grow/constants';
 import { EQUIPMENT } from '../grow/practice';
 import { abilityRank, MOTION, nextHtml, rowsThatFit, TEAM_COLOR } from './common';
 import { bindRows, playerRowHtml, rowHeadHtml, showPlayerDetail, type RowContext } from './parts/player';
@@ -559,11 +559,20 @@ function openMatch() {
   });
 }
 
+/** 試合の会場と横断幕の文字：自校の体育館（練習試合）、予選の会場、本戦の会場 */
+function venueOf(): { kind: 'school' | 'arena'; banners: string[] } {
+  const pm = season.pendingMatch;
+  if (pm?.kind === 'practice') return { kind: 'school', banners: [`${career.school.name}バレー部`, '一球入魂', '全員バレー'] };
+  const prelim = pm?.tournamentId ? TOURNAMENTS[pm.tournamentId].kind === 'prelim' : true;
+  return { kind: 'arena', banners: [prelim ? `${prefectureById(career.school.prefectureId).name}大会` : '全国大会', 'がんばれ', '一致団結'] };
+}
+
 /** 試合を見る：試合の画面を重ねて開き、終わったら結果を受け取る。見せ方と速さは次の試合にも引き継ぐ */
 function watchMatch(reg: string[]) {
   const setup = season.matchSetup(reg);
   $('matchScreen').classList.remove('hidden');
   const plan = season.matchPlan;
+  const venue = venueOf();
   playEmbedded(setup.options, { mode: plan.show ?? 'full', speed: plan.speed ?? 1 },
     p => season.setMatchPlan({ ...season.matchPlan, show: p.mode, speed: p.speed }),
     outcome => {
@@ -571,7 +580,7 @@ function watchMatch(reg: string[]) {
       afterMatch(season.finishMatch(outcome, setup.registered));
     },
     // 練習試合は自校の体育館、大会は大きな会場
-    season.pendingMatch?.kind === 'practice' ? 'school' : 'arena');
+    venue.kind, venue.banners);
 }
 
 /** 試合の後：結果を見せ、続けて試合があれば（本戦）次の試合前へ */

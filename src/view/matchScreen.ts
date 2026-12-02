@@ -761,10 +761,10 @@ export function startStandalone() {
  * 育成の中で試合を見る：決めた設定で、すぐに第1セットから始める（試合前の設定は育成の試合前の画面で済ませている）。
  * 終わって「育成に戻る」を押すと onDone に結果を渡す
  */
-export function playEmbedded(options: MatchOptions, prefs: ViewPrefs, onPrefsChange: (p: ViewPrefs) => void, onDone: (o: MatchOutcome) => void, venue: VenueKind = 'school') {
+export function playEmbedded(options: MatchOptions, prefs: ViewPrefs, onPrefsChange: (p: ViewPrefs) => void, onDone: (o: MatchOutcome) => void, venue: VenueKind = 'school', banners?: string[]) {
   embed = true;
   init();
-  r3.setVenue(venue);
+  r3.setVenue(venue, banners);
   mode = prefs.mode;
   speedIdx = Math.max(0, SPEEDS.indexOf(prefs.speed));
   onPrefs = onPrefsChange;

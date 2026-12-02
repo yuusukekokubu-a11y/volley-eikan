@@ -203,10 +203,10 @@ export class Render3D {
 
   /** 体育館の背景（練習試合は自校の体育館、大会は大きな会場） */
   private venue: Venue | null = null;
-  setVenue(kind: VenueKind) {
-    if (this.venue?.kind === kind) return;
+  setVenue(kind: VenueKind, banners?: string[]) {
+    if (this.venue?.kind === kind && JSON.stringify(this.venue.banners) === JSON.stringify(banners)) return;
     if (this.venue) this.scene.remove(this.venue.group);
-    this.venue = new Venue(kind);
+    this.venue = new Venue(kind, banners);
     this.scene.add(this.venue.group);
     this.scene.background = new THREE.Color(kind === 'arena' ? '#1b1f26' : '#5d6168');
   }

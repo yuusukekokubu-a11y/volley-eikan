@@ -113,6 +113,8 @@ export const PANEL_EVENTS: EventDef[] = [
 
 /** 特訓の結果の文章（{name} は選手、{trait} は覚えた特能） */
 export const TRAINING_TEXT = {
+  /** 2段目（挑戦する特能を選ぶ）：選んだ選手の台詞 */
+  ask: '監督！特訓、よろしくお願いします！',
   success: '{name}が『{trait}』を身につけた！',
   fail: '{name}は惜しくも身につけられなかった。でも、手ごたえはあったみたいだ',
 };
