@@ -5,9 +5,10 @@
 //   v = 自分のコートでネットを向いた時の左が＋（-4.5〜4.5）
 // 記録に書く時に world() で共通の座標（types.ts の説明）に直す。
 
+import { capMoveSpeeds } from './runCap';
 import { trustDelta } from './player';
 import {
-  aptitudeFactor, blockReachCm, effective, hitHeightCm, jumpHeightCm, runSpeed,
+  aptitudeFactor, blockReachCm, effective, hitHeightCm, jumpHeightCm, runDist, runTime,
   sideSpeed, standingReachCm, type AbilityKey,
 } from './ability';
 import {
@@ -189,6 +190,8 @@ class RallySim {
     // ラリーが終わった後に始まる予定だった移動は記録しない
     this.events = this.events.filter(e => !(e.type === 'move' && e.t > r.t));
     this.events.sort((a, b) => a.t - b.t);
+    const speedOf = new Map([...this.court.A, ...this.court.B].map(c => [c.p.id, this.eff(c, 'speed')]));
+    this.events = capMoveSpeeds(this.events, this.placements, id => speedOf.get(id) ?? 50);
     return {
       seed: this.input.seed,
       serving: this.input.serving,
@@ -322,7 +325,7 @@ class RallySim {
    */
   private reachDist(c: CourtPlayer, time: number): number {
     const sp = this.eff(c, 'speed');
-    return Math.max(0, time - readTime(this.skill(c, ['dig']))) * runSpeed(sp) + BODY.lunge;
+    return runDist(time - readTime(this.skill(c, ['dig'])), sp) + BODY.lunge;
   }
   /** ボールを受ける選手が動き出す時刻：動ける状態になってから、打球を読む時間（テクニック）の後 */
   private moveStart(c: CourtPlayer, inc: Incoming): number {
@@ -360,7 +363,7 @@ class RallySim {
     const from = this.pos.get(c.p.id)!;
     const d = dist(from, to);
     if (d < 0.05 && !opts.stand) return;
-    const natural = d / runSpeed(this.eff(c, 'speed'));
+    const natural = runTime(d, this.eff(c, 'speed'));
     let dur = opts.dur ?? Math.max(0.15, natural);
     let start = t;
     if (opts.asap) {
@@ -938,7 +941,7 @@ class RallySim {
       const time = tC - start;
       if (time <= 0) continue;
       const d = dist(this.posAt(c, tHit), land);
-      const margin = time * runSpeed(this.eff(c, 'speed')) + BODY.lunge - d;
+      const margin = runDist(time, this.eff(c, 'speed')) + BODY.lunge - d;
       if (!best || margin > best.margin) best = { c, margin };
     }
     if (!best || best.margin < 0) return undefined;
@@ -1010,7 +1013,7 @@ class RallySim {
       const start = this.freeAt(c, bu.tPass) + readTime(this.skill(c, ['set']));
       const from = this.posAt(c, start);
       const d = dist(from, bu.at);
-      const reach = Math.max(0, bu.t - start) * runSpeed(this.eff(c, 'speed')) + SET.setterLunge;
+      const reach = runDist(bu.t - start, this.eff(c, 'speed')) + SET.setterLunge;
       return { start, from, d, ok: d <= reach, reach };
     };
     let useSetter = false;

@@ -34,15 +34,17 @@ describe('記録：ボールを受ける選手の立ち位置と移動', () => {
     expect(n).toBeGreaterThan(200);
   });
 
-  it('受ける選手は触る時刻までに着いている（間に合う時は先に着いて構える）', () => {
+  it('受ける選手は触る時刻までに着いている（サーブレシーブは多くの場面で先に着いて構える）', () => {
     let early = 0, total = 0;
     for (const r of recs) {
       for (const e of r.events) {
         if (e.type !== 'action' || !['receive', 'dig'].includes(e.action)) continue;
         const m = lastMoveBefore(r, e.playerId, e.t);
         if (!m) continue;
-        total++;
         expect(m.t + m.dur).toBeLessThanOrEqual(e.t + 2e-3);
+        // 強打のディグは触る直前まで走って飛び込むことが多いので、サーブレシーブで見る
+        if (e.action !== 'receive') continue;
+        total++;
         if (m.t + m.dur < e.t - 0.15) early++;
       }
     }

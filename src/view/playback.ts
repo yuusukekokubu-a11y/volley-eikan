@@ -2,6 +2,7 @@
 // 試合計算の結果を読むだけで、計算はしない。
 // 移動の始まり・終わりの時刻と位置は記録どおり。途中の速さの付け方（加速・減速）だけをここで決める。
 
+import { runDistAt, runProfile, runSpeedAt, type RunProfile } from '../sim/runCap';
 import { ROLL, rollPath, type RollBounds } from './ballRoll';
 import type { ActionType, BallSegment, RallyEvent, RallyRecord, Role, TeamId, Vec2, Vec3 } from '../sim/types';
 
@@ -80,7 +81,11 @@ export interface Frame {
   lastAttack?: Extract<RallyEvent, { type: 'action' }>;
 }
 
-interface MoveSeg { t: number; from: Vec2; to: Vec2; dur: number; kind: MoveKind }
+interface MoveSeg {
+  t: number; from: Vec2; to: Vec2; dur: number; kind: MoveKind;
+  /** 走り（run）の速さの付け方：加速し終える時刻・減速し始める時刻（秒、移動の始まりから）と一番速いところ（m/s） */
+  prof?: RunProfile;
+}
 
 type ActionEv = Extract<RallyEvent, { type: 'action' }>;
 type JumpEv = Extract<RallyEvent, { type: 'jump' }>;
@@ -141,6 +146,18 @@ export class Playback {
       if (this.jumps.get(e.playerId)!.some(j => Math.abs(j.t - end) < 0.03)) kind = 'approach';
       if (this.actions.get(e.playerId)!.some(a => isDive(a) && Math.abs(a.t - end) < 0.03)) kind = 'dive';
       const seg: MoveSeg = { t: e.t, from: segAt(prev, e.t), to: e.to, dur: e.dur, kind };
+      if (kind === 'run') {
+        // 走っている途中なら、その速さのうち新しい向きの分を引き継ぐ。走り終わりにすぐ次の移動が続くなら減速しない
+        const d = Math.hypot(e.to.x - seg.from.x, e.to.y - seg.from.y);
+        let v0 = 0;
+        if (prev.prof && e.t < prev.t + prev.dur && d > 1e-6) {
+          const pd = Math.hypot(prev.to.x - prev.from.x, prev.to.y - prev.from.y);
+          v0 = Math.max(0, runSpeedAt(prev.prof, prev.dur, e.t - prev.t)
+            * ((prev.to.x - prev.from.x) * (e.to.x - seg.from.x) + (prev.to.y - prev.from.y) * (e.to.y - seg.from.y)) / (pd * d));
+        }
+        const next = rec.events.find(x => x.type === 'move' && x.playerId === e.playerId && x.t > e.t);
+        seg.prof = runProfile(d, e.dur, v0, !!next && Math.abs(next.t - end) < 0.02);
+      }
       this.moves.get(e.playerId)!.push(seg);
       cur.set(e.playerId, seg);
     }
@@ -295,14 +312,15 @@ const smooth = (k: number) => {
 function progress(kind: MoveKind, k: number): number {
   if (kind === 'approach') return Math.pow(k, 1.7);
   if (kind === 'dive') return Math.pow(k, 1.35);
-  // 出だしと止まりがはっきりした加速・減速（真ん中の速さは平均の約1.9倍）
-  return k * k * k * (k * (6 * k - 15) + 10);
+  // 走りの速さの付け方がない時（距離0など）の出だしと止まり
+  return k * k * (3 - 2 * k);
 }
 
 function segAt(s: MoveSeg, t: number): Vec2 {
   if (s.dur <= 0) return t >= s.t ? s.to : s.from;
   const k = Math.min(1, Math.max(0, (t - s.t) / s.dur));
-  const e = progress(s.kind, k);
+  const d = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
+  const e = s.prof ? Math.min(1, runDistAt(s.prof, s.dur, k * s.dur) / d) : progress(s.kind, k);
   return { x: s.from.x + (s.to.x - s.from.x) * e, y: s.from.y + (s.to.y - s.from.y) * e };
 }
 

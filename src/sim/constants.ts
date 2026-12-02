@@ -32,9 +32,11 @@ export const BODY = {
   conditionStep: 0.04,
   /** 疲れ1.0の時の能力低下（割合） */
   fatigueMaxDrop: 0.15,
-  /** 走る速さ（m/s）：スピード0→min、100→max */
-  runSpeedMin: 3.0,
-  runSpeedMax: 6.0,
+  /** 走る速さの上限（一番速いところ、m/s）：スピード0→min、100→max。止まった所から runAccel で加速し、止まる時は runDecel で減速する */
+  runSpeedMin: 4.5,
+  runSpeedMax: 6.5,
+  runAccel: 8,
+  runDecel: 14,
   /** 横移動（ブロック）の速さ */
   sideSpeedMin: 2.0,
   sideSpeedMax: 4.5,
@@ -43,7 +45,14 @@ export const BODY = {
   readMin: 0.08,
   readFloor: 0.05,
   /** 飛びつきで届く追加の距離 */
-  lunge: 1.0,
+  lunge: 1.8,
+  /** 飛びつきの最後の一歩にかける時間（見た目だけ。走って間に合わない分をこの間に詰める。runCap.ts） */
+  lungeTime: 0.3,
+  /** 最後の一歩（飛び込み）の速さの上限（平均、m/s）と、そのために飛び込みを早めてよい時間（秒） */
+  lungeSpeed: 5,
+  lungeEarly: 0.4,
+  /** 見た目の速さが走る速さをこの倍率まで超えたら、走りと飛び込みに分ける */
+  speedSlack: 1.05,
   /** 跳んで着地した後、次に動き出せるまでの時間 */
   landingRecovery: 0.45,
 };
@@ -682,7 +691,7 @@ export const DIG = {
  */
 export const CHASE = {
   /** 追いかけ始めるまでの遅れ（秒。ボールがはじかれたのを見てから） */
-  react: 0.4,
+  react: 0.3,
   /** 追える範囲（自分の側の座標 u：ネットからの距離、v：横）。これより遠いと壁や物に当たって追えない */
   maxU: 13.5, maxV: 8.5,
   /** 低い位置で触る（飛びつく）高さ（m） */
