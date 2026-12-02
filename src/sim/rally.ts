@@ -12,7 +12,7 @@ import {
 } from './ability';
 import {
   APPROACH, ATTACK, BLOCK, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
-  MAX_CONTACTS, PASS, RECEIVE_FORMATION, SERVE, SERVE_RUN, SET, SET_TARGET, SERVE_CHOICE, STYLE, TACTIC_FIT, TIMING, TRAIT_EXTRA, BACK_ATTACK, DUMP, REBOUND, BROAD, DEFENSE_RETURN, LIBERO, DIG,
+  MAX_CONTACTS, CHASE, PASS, RECEIVE_FORMATION, SERVE, SERVE_RUN, SET, SET_TARGET, SERVE_CHOICE, STYLE, TACTIC_FIT, TIMING, TRAIT_EXTRA, BACK_ATTACK, DUMP, REBOUND, BROAD, DEFENSE_RETURN, LIBERO, DIG,
 } from './constants';
 import { Rng } from './rng';
 import { canDo, hasTrait, styleOf, traitDelta, traitExtra, type Scene } from './traits';
@@ -874,7 +874,11 @@ class RallySim {
     if (p < PASS.failBelow) {
       this.act(c, inc.tArrive, isServe ? 'receive' : 'dig', inc.land, z, { offset: 99, spin: 1 });
       const away: Local = { u: clamp(inc.land.u + this.rng.range(1, 4), 0, 12), v: inc.land.v + this.rng.range(-5, 5) };
-      this.land(this.world(team, away), inc.tArrive + 0.7, 'deflect', z + this.rng.range(0.3, 2));
+      const apexZ = z + this.rng.range(0.3, 2);
+      // コートの外へ飛んだボールを、ほかの選手が走って追いかける（はじいたのが1本目なので、追いついたら2本目）
+      const saved = this.chase(team, c, inc.tArrive, away, inc.tArrive + 0.7, apexZ, 2);
+      if (saved) return saved;
+      this.land(this.world(team, away), inc.tArrive + 0.7, 'deflect', apexZ);
       const reason: PointReason = inc.kind === 'freeball' || inc.kind === 'overpass' ? 'receiveError' : inc.dropReason;
       const key = reason === 'receiveError' ? c.p.id : inc.dropKey;
       return this.point(opp, reason, inc.tArrive + 0.7, key);
@@ -916,6 +920,78 @@ class RallySim {
     this.defenseBase(opp, inc.tArrive, true);
     this.attackBase(team, x => this.moveStart(x, inc), new Set([c.p.id]));
     return { kind: 'ballUp', bu: { team, tPass: inc.tArrive, t: tUp, at, offset, spin, firstToucher: c.p.id, apex: 3.6 + offset * 0.4 } };
+  }
+
+  /**
+   * 乱れてコートの外へ飛んだボールを走って追いかける。触った本人（toucher）以外で、間に合う選手のうち一番余裕のある人が追う。
+   * 追いつけなければ undefined（今までどおりボールが落ちる）。追いついたら、たいていは相手コートへふわっと返す（相手のチャンスボール）。
+   * たまに味方につなげる：ブロックアウトを拾った時（1本目）はトスから攻撃へ、はじいたボールを拾った時（2本目）は味方が3本目で返す。
+   * touchNo：追いついて触るのが何本目か
+   */
+  private chase(team: TeamId, toucher: CourtPlayer, tHit: number, land: Local, tLand: number, apexZ: number, touchNo: 1 | 2): Step | undefined {
+    if (land.u > CHASE.maxU || Math.abs(land.v) > CHASE.maxV) return undefined;
+    const tC = tLand - 0.06;
+    let best: { c: CourtPlayer; margin: number } | undefined;
+    for (const c of this.court[team]) {
+      if (c === toucher) continue;
+      const start = Math.max(tHit + CHASE.react, this.freeAt(c, tHit));
+      const time = tC - start;
+      if (time <= 0) continue;
+      const d = dist(this.posAt(c, tHit), land);
+      const margin = time * runSpeed(this.eff(c, 'speed')) + BODY.lunge - d;
+      if (!best || margin > best.margin) best = { c, margin };
+    }
+    if (!best || best.margin < 0) return undefined;
+    const c = best.c;
+    const opp = other(team);
+    // 走って飛びつき、低いところで触る
+    this.moveTo(c, land, Math.max(tHit + CHASE.react, this.freeAt(c, tHit)), { arriveBy: tC, asap: true });
+    this.ballTo(this.world(team, land, CHASE.contactZ), tC, 'deflect', apexZ);
+    this.act(c, tC, 'dig', land, CHASE.contactZ, { offset: 99, spin: 0.5, chase: true });
+    this.touches++;
+    this.load[c.p.id] += LOAD.dig;
+    const pConnect = clamp(CHASE.connectBase + (this.skill(c, ['dig']) - 50) * CHASE.connectPerTech, CHASE.connectMin, CHASE.connectMax);
+    const connect = this.rng.chance(pConnect);
+    // 相手コートへ返すボール（ふわっと高く、アンテナの内側を通して相手コートの中ほどへ）
+    const returnOver = (from: CourtPlayer, t0: number, flight: number, pressure: number, deep: boolean): Step => {
+      const to: Local = { u: deep ? this.rng.range(5.5, 8) : this.rng.range(3, 7), v: this.rng.range(-3.5, 3.5) };
+      this.defenseBase(team, t0 + 0.2);
+      this.attackBase(opp, x => this.freeAt(x, t0 + 0.2), new Set());
+      return {
+        kind: 'incoming',
+        inc: {
+          team: opp, kind: 'freeball', land: to, tArrive: t0 + flight, flight, pressure, shake: 0,
+          apex: this.netH + CHASE.returnApex, ballKind: 'freeball', dropReason: 'freeballDrop', sender: from,
+        },
+      };
+    };
+    if (!connect) return returnOver(c, tC, CHASE.returnFlight, CHASE.returnPressure, false);
+    if (touchNo === 1) {
+      // ブロックアウトを拾って味方につなぐ：大きく乱れたトスの位置へ上げ、そこから攻撃を組み立てる
+      const offset = this.rng.range(CHASE.connectOffset[0], CHASE.connectOffset[1]);
+      const at: Local = { u: clamp(SET_TARGET.u + this.rng.range(0.5, 2.5), 0.5, 7), v: clamp(this.rng.range(-3, 3), -4.3, 4.3) };
+      const tUp = tC + TIMING.passFlight + offset * TIMING.passFlightPerOffset;
+      this.ballTo(this.world(team, at, 2.3), tUp, 'pass', 4.2);
+      this.defenseBase(opp, tC, true);
+      this.attackBase(team, x => this.freeAt(x, tC), new Set([c.p.id]));
+      return { kind: 'ballUp', bu: { team, tPass: tC, t: tUp, at, offset, spin: 0.5, firstToucher: c.p.id, apex: 4.2 } };
+    }
+    // はじいたボールを拾って味方につなぐ：コートの中ほどへ上げ、近くの味方が3本目で相手コートへ返す
+    const mid: Local = { u: this.rng.range(3, 5.5), v: this.rng.range(-2.5, 2.5) };
+    const tR = tC + CHASE.relayFlight;
+    let mate: CourtPlayer | undefined;
+    let md = Infinity;
+    for (const x of this.court[team]) {
+      if (x === c || x === toucher) continue;
+      const d = dist(this.posAt(x, tC), mid);
+      if (d < md) { md = d; mate = x; }
+    }
+    if (!mate) return returnOver(c, tC, CHASE.returnFlight, CHASE.returnPressure, false);
+    this.ballTo(this.world(team, mid, 1.6), tR, 'pass', 4.0);
+    this.moveTo(mate, mid, this.freeAt(mate, tC), { arriveBy: tR, asap: true });
+    this.act(mate, tR, 'freeball', mid, 1.6);
+    this.touches++;
+    return returnOver(mate, tR, CHASE.relayReturnFlight, CHASE.relayPressure, true);
   }
 
   // ============================================================
@@ -1377,6 +1453,9 @@ class RallySim {
           const out: Local = this.rng.chance(0.5)
             ? { u: this.rng.range(9.5, 12), v: this.rng.range(-5, 5) }
             : { u: this.rng.range(2, 8), v: (this.rng.chance(0.5) ? 1 : -1) * this.rng.range(5, 7) };
+          // ブロックに当たって外へ飛んだボールを、ほかの選手が走って追いかける（ブロックは触った数に入らないので1本目）
+          const saved = this.chase(opp, main.cp, tBlock, out, tBlock + 0.9, contact.z + 1.5, 1);
+          if (saved) return saved;
           this.land(this.world(opp, out), tBlock + 0.9, 'deflect', contact.z + 1.5);
           return this.point(team, 'blockOut', tBlock + 0.9, a.p.id);
         }

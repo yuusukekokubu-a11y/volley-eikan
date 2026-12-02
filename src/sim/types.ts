@@ -217,6 +217,8 @@ export interface ActionInfo {
   underhand?: boolean;
   /** 相手の返球を直接打った（ダイレクト） */
   direct?: boolean;
+  /** 乱れてコートの外へ飛んだボールを、走って追いかけて触った */
+  chase?: boolean;
 }
 
 /**

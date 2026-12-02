@@ -19,7 +19,8 @@ describe('記録：ボールを受ける選手の立ち位置と移動', () => {
     let n = 0;
     for (const r of recs) {
       for (const e of r.events) {
-        if (e.type !== 'action' || !['receive', 'dig', 'cover'].includes(e.action)) continue;
+        // 乱れてコートの外へ飛んだボールを追いかけた時は、コートの外で触る（別のテストで見る）
+        if (e.type !== 'action' || !['receive', 'dig', 'cover'].includes(e.action) || e.info?.chase) continue;
         const m = lastMoveBefore(r, e.playerId, e.t);
         if (!m) continue;
         n++;

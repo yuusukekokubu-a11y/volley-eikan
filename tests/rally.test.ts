@@ -1,3 +1,4 @@
+import { CHASE } from '../src/sim/constants';
 import { describe, expect, it } from 'vitest';
 import { blockReachCm, hitHeightCm } from '../src/sim/ability';
 import { bulgeForApex, simulateRally } from '../src/sim/rally';
@@ -65,8 +66,9 @@ describe('1ラリーの計算', () => {
     for (const r of many) {
       for (const e of r.events) {
         if (e.type === 'move') {
-          expect(Math.abs(e.to.x)).toBeLessThanOrEqual(11);
-          expect(Math.abs(e.to.y)).toBeLessThanOrEqual(5);
+          // 乱れたボールを追いかける時は、コートの外（追える範囲 CHASE.maxU・maxV）まで走る
+          expect(Math.abs(e.to.x)).toBeLessThanOrEqual(CHASE.maxU + 0.01);
+          expect(Math.abs(e.to.y)).toBeLessThanOrEqual(CHASE.maxV + 0.01);
         }
       }
       // A は x<=0、B は x>=0 側にいる（ネットを越えない）

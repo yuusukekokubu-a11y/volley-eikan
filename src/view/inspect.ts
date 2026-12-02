@@ -38,6 +38,7 @@ const WANTED: { key: string; label: string; match: (e: ActionEv, r: RallyRecord)
   { key: 'back', label: 'バックアタック', match: e => e.action === 'spike' && e.info?.setType === 'back' && e.playerId.startsWith('A'), lead: 2.2, trait: 'backAttack' },
   { key: 'dump', label: 'ツーアタック', match: e => e.action === 'dump' && e.playerId.startsWith('A'), lead: 2.0, trait: 'dump' },
   { key: 'rebound', label: 'リバウンド', match: (e, r) => e.playerId.startsWith('A') && isRebound(e, r), lead: 2.0, trait: 'rebound' },
+  { key: 'chase', label: '追いかけ', match: e => !!e.info?.chase, lead: 1.8 },
   { key: 'broad', label: 'ブロード', match: e => e.action === 'spike' && e.info?.setType === 'broad' && e.playerId.startsWith('A'), lead: 2.2, trait: 'broad' },
 ];
 /** 再生の速さ（現実の速さの何倍か） */
