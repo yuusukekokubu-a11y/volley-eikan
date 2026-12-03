@@ -838,7 +838,8 @@ class RallySim {
     }
 
     const c = best.c;
-    const dive = best.d > best.reach - BODY.lunge;
+    // 飛び込むのは、走って一歩踏み出して手を伸ばしても届かない時だけ
+    const dive = best.d > best.reach - BODY.lunge + BODY.stepReach;
     const isServe = inc.kind === 'serve';
     const sc: Scene[] = isServe ? ['serveReceive'] : inc.kind === 'freeball' || inc.kind === 'overpass' ? ['freeball'] : ['dig'];
     if (isServe && inc.shake > 0) sc.push('receiveFloat');
