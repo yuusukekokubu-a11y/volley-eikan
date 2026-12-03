@@ -2,6 +2,7 @@
 // 試合計算の結果を読むだけで、計算はしない。
 // 移動の始まり・終わりの時刻と位置は記録どおり。途中の速さの付け方（加速・減速）だけをここで決める。
 
+import { RECORD } from '../sim/constants';
 import { runDistAt, runProfile, runSpeedAt, type RunProfile } from '../sim/runCap';
 import { ROLL, rollPath, type RollBounds } from './ballRoll';
 import type { ActionType, BallSegment, RallyEvent, RallyRecord, Role, TeamId, Vec2, Vec3 } from '../sim/types';
@@ -11,8 +12,15 @@ export type Pose = 'ready' | 'serve' | 'toss' | 'receive' | 'set' | 'spike' | 'b
 /** ジャンプの段階：踏み込み（沈む）→ 空中 → 着地（膝で沈む） */
 export type JumpPhase = 'none' | 'prep' | 'air' | 'land';
 
-/** 移動の種類：普通の移動／スパイクの助走（踏み切りに着く）／飛びつきの走り込み（触る時刻まで走る） */
-export type MoveKind = 'none' | 'run' | 'approach' | 'dive';
+/** 移動の種類：普通の移動／スパイクの助走（踏み切りに着く）／飛びつきの走り込み（触る時刻まで走る）／空中で流れる（ジャンプサーブ） */
+export type MoveKind = 'none' | 'run' | 'approach' | 'dive' | 'air';
+
+/**
+ * ジャンプサーブの空中の流れ（見た目だけ。試合の計算は変えない）。
+ * 打つ瞬間に、ボールが体の前（front m）・打つ腕の側の肩の上（RECORD.hitSide）に来るよう、空中で体を流す。
+ * 前へ流れる時は、打った後も着地まで同じ速さで流れる
+ */
+export const SERVE_AIR = { front: 0.3 };
 
 /** ボールに触る瞬間に手を寄せる情報 */
 export interface Contact {
@@ -179,6 +187,34 @@ export class Playback {
       this.moves.get(e.playerId)!.push(seg);
       cur.set(e.playerId, seg);
     }
+    this.serveDrift(rec);
+  }
+
+  /** ジャンプサーブの空中の流れを、移動として足す（SERVE_AIR） */
+  private serveDrift(rec: RallyRecord) {
+    const sv = this.allActions.find(a => a.action === 'serve');
+    if (!sv) return;
+    const j = this.jumps.get(sv.playerId)?.find(x => x.t < sv.t && sv.t < x.t + x.dur);
+    if (!j) return;
+    const from = this.posAt(sv.playerId, j.t);
+    const fx = sv.team === 'A' ? 1 : -1;
+    const left = rec.placements.find(p => p.playerId === sv.playerId)?.hand === 'left';
+    // 体の右（打つ腕が右なら）＝ 向き (fx, 0) を時計回りに90度
+    const side = (left ? -1 : 1) * -fx;
+    const want = { x: sv.pos.x - fx * SERVE_AIR.front, y: sv.pos.y - side * RECORD.hitSide };
+    const rise = sv.t - j.t;
+    const forward = (want.x - from.x) * fx > 0;
+    const dur = forward ? j.dur : rise;
+    const k = dur / rise;
+    const to = { x: from.x + (want.x - from.x) * k, y: from.y + (want.y - from.y) * k };
+    const segs = this.moves.get(sv.playerId)!;
+    // 空中の間に始まる記録の移動は、着地の後へ回さずそのまま（着地後の移動は、流れた先から始まる）
+    const i = segs.findIndex(x => x.t > j.t);
+    const seg: MoveSeg = { t: j.t, from, to, dur, kind: 'air' };
+    if (i < 0) segs.push(seg); else segs.splice(i, 0, seg);
+    // 次の移動は、流れた先から始める
+    const next = segs[segs.indexOf(seg) + 1];
+    if (next) next.from = segAt(seg, next.t);
   }
 
   get duration(): number {
@@ -359,8 +395,10 @@ const smooth = (k: number) => {
  *   run：ゆっくり動き出して加速し、止まる前に減速する
  *   approach：踏み込むほど速くなる（減速しない）
  *   dive：加速したまま触る瞬間まで走り込む
+ *   air：空中で同じ速さで流れる
  */
 function progress(kind: MoveKind, k: number): number {
+  if (kind === 'air') return k;
   if (kind === 'approach') return Math.pow(k, 1.7);
   if (kind === 'dive') return Math.pow(k, 1.35);
   // 走りの速さの付け方がない時（距離0など）の出だしと止まり

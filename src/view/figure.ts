@@ -44,13 +44,42 @@ function courtToLocal(obj: THREE.Object3D, p: { x: number; y: number; z: number 
 }
 
 /** 頭がボールを目で追う（head は upper の子） */
-export function trackHead(upper: THREE.Object3D, head: THREE.Object3D, fr: Frame) {
-  if (!fr.ballVisible) return;
-  const b = courtToLocal(upper, fr.ball);
-  const d = b.sub(head.position);
-  const yaw = clampN(Math.atan2(-d.z, d.x), -1.1, 1.1);
-  const pitch = clampN(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.7, 0.9);
-  head.rotation.set(0, yaw, pitch);
+/**
+ * 頭の向きの決まり
+ *   dead：向きたい向きがこれ（ラジアン）より小さくずれただけなら、向きを変えない
+ *   rate：向きたい向きへ近づく速さ（1秒あたり）、maxSpeed：首を回す速さの上限（ラジアン／秒）
+ *   jump：場面が飛んだとみなす時間（秒）。これより間が空いたら、すぐその向きにする
+ */
+export const HEAD = { dead: 0.25, rate: 5, maxSpeed: 5, jump: 0.25 };
+
+/** 頭をボールの方へ向ける。小さな動きには反応せず、ゆっくりなめらかに向きを変える */
+export class HeadTracker {
+  private yaw = 0;
+  private pitch = 0;
+  private goalYaw = 0;
+  private goalPitch = 0;
+  private t: number | undefined;
+
+  update(upper: THREE.Object3D, head: THREE.Object3D, fr: Frame) {
+    let wy = 0, wp = 0;
+    if (fr.ballVisible) {
+      const d = courtToLocal(upper, fr.ball).sub(head.position);
+      wy = clampN(Math.atan2(-d.z, d.x), -1.1, 1.1);
+      wp = clampN(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.7, 0.9);
+    }
+    const dt = this.t === undefined ? Infinity : fr.t - this.t;
+    this.t = fr.t;
+    if (!(dt >= 0 && dt <= HEAD.jump)) {
+      this.yaw = this.goalYaw = wy; this.pitch = this.goalPitch = wp;
+    } else {
+      // 向きたい向きが十分ずれた時だけ、目標を置き直す
+      if (Math.hypot(wy - this.goalYaw, wp - this.goalPitch) > HEAD.dead) { this.goalYaw = wy; this.goalPitch = wp; }
+      const k = 1 - Math.exp(-HEAD.rate * dt), m = HEAD.maxSpeed * dt;
+      this.yaw += clampN((this.goalYaw - this.yaw) * k, -m, m);
+      this.pitch += clampN((this.goalPitch - this.pitch) * k, -m, m);
+    }
+    head.rotation.set(0, this.yaw, this.pitch);
+  }
 }
 
 /**
@@ -112,10 +141,19 @@ export function shirtTexture(n: number, color: string): THREE.CanvasTexture {
   const key = `${n}|${color}`;
   const hit = shirtCache.get(key);
   if (hit) return hit;
-  const W = 512, H = 256;
+  const W = 512, H = 256, U = UNIFORM;
+  const waist = H * U.waist;
   const t = canvasTexture(W, H, c => {
+    // 上がシャツ、下がパンツ。境目に腰のゴムの線
     c.fillStyle = color;
-    c.fillRect(0, 0, W, H);
+    c.fillRect(0, 0, W, waist);
+    c.fillStyle = shortsColor(color);
+    c.fillRect(0, waist, W, H - waist);
+    c.fillStyle = U.bandColor;
+    c.fillRect(0, waist - U.band / 2, W, U.band);
+    // シャツの裾の線（パンツの少し上）
+    c.fillStyle = 'rgba(0,0,0,0.25)';
+    c.fillRect(0, waist - U.band / 2 - U.hem, W, U.hem);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     const num = (x: number, y: number, size: number) => {
@@ -126,10 +164,10 @@ export function shirtTexture(n: number, color: string): THREE.CanvasTexture {
       c.fillStyle = 'rgba(250,250,246,0.95)';
       c.fillText(String(n), x, y);
     };
-    // 背中（左右の端をまたぐので両方に描く）と前
-    num(0, H * 0.46, NUMBER_PRINT.back);
-    num(W, H * 0.46, NUMBER_PRINT.back);
-    num(W * 0.5, H * 0.4, NUMBER_PRINT.front);
+    // 背中（左右の端をまたぐので両方に描く）は大きく、胸は小さく。どちらもシャツの中だけ
+    num(0, waist * U.backY, NUMBER_PRINT.back);
+    num(W, waist * U.backY, NUMBER_PRINT.back);
+    num(W * 0.5, waist * U.frontY, NUMBER_PRINT.front);
     // 体の丸みの陰影を少し（上下を暗く）
     const g = c.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, 'rgba(0,0,0,0.12)'); g.addColorStop(0.35, 'rgba(0,0,0,0)'); g.addColorStop(0.75, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.18)');
@@ -140,4 +178,15 @@ export function shirtTexture(n: number, color: string): THREE.CanvasTexture {
   return t;
 }
 /** 背番号の大きさ（絵の上のピクセル。絵の高さ 256） */
-export const NUMBER_PRINT = { back: 120, front: 58 };
+export const NUMBER_PRINT = { back: 92, front: 40 };
+/**
+ * ユニフォームの塗り分け（体の絵の上の割合。0が首、1が股）
+ *   waist：シャツとパンツの境目、band：腰のゴムの線の太さ（px）、hem：シャツの裾の影の太さ（px）
+ *   shortsDark：パンツの色＝シャツの色にこれを掛けた暗さ（光の強さで）
+ *   backY・frontY：背番号・胸の番号の中心（シャツの部分の上からの割合）
+ */
+export const UNIFORM = { waist: 0.56, shortsDark: 0.2, band: 7, hem: 4, bandColor: 'rgba(245,245,240,0.9)', backY: 0.52, frontY: 0.45 };
+/** パンツの色（シャツの色を暗く） */
+export function shortsColor(color: string): string {
+  return '#' + new THREE.Color(color).multiplyScalar(UNIFORM.shortsDark).getHexString();
+}

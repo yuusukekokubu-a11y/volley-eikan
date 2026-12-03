@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { TEAM_COLOR } from './common';
 import {
-  handGoal, handSpread, makeShadow, placeShadow, shirtTexture, smoothHip, trackHead, v3, type Figure,
+  handGoal, handSpread, makeShadow, placeShadow, shirtTexture, shortsColor, smoothHip, HeadTracker, v3, type Figure,
 } from './figure';
 import type { MotionState } from './motion';
 import { lookOf, partOf, type Look } from '../sim/look';
@@ -50,6 +50,7 @@ export class FigureB implements Figure {
   private pitch = new THREE.Group();
   private upper = new THREE.Group();
   private head = new THREE.Group();
+  private headTrack = new HeadTracker();
   private handN: THREE.Mesh;
   private handF: THREE.Mesh;
   private shoeN: THREE.Mesh;
@@ -64,7 +65,7 @@ export class FigureB implements Figure {
     const color = TEAM_COLOR[pl.team][pl.role === 'L' ? 'libero' : 'main'];
     // ユニフォーム：背番号を印刷した絵を体に貼る（前は小さく、背中は大きく。figure.ts）
     const shirt = new THREE.MeshLambertMaterial({ map: shirtTexture(pl.number, color) });
-    const shorts = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.5) });
+    const shorts = new THREE.MeshLambertMaterial({ color: new THREE.Color(shortsColor(color)) });
 
     this.root.add(this.pitch);
     this.pitch.add(this.upper);
@@ -161,7 +162,7 @@ export class FigureB implements Figure {
     hand(this.handN, j.armN, j.elbowN, 1);
     hand(this.handF, j.armF, j.elbowF, -1);
     this.root.updateMatrixWorld(true);
-    trackHead(this.upper, this.head, fr);
+    this.headTrack.update(this.upper, this.head, fr);
 
     // 触る瞬間：手を触る点へ直接置く
     const c = pl.contact;
