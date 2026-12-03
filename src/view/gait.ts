@@ -23,6 +23,11 @@ export const GAIT = {
   swingShare: 0.9,
   /** 動いているとみなす速さ（m/s） */
   moving: 0.35,
+  /** スパイクの助走：一歩の幅 = 助走の距離 ÷ approachSteps（approachMin〜approachMax）、足を上げる高さ approachLift */
+  approachSteps: 2.2,
+  approachMin: 0.4,
+  approachMax: 1.1,
+  approachLift: 0.13,
 };
 
 export interface FootHome {
@@ -64,9 +69,10 @@ export class Gait {
 
   /**
    * dt：経過時間、x・y：体の位置、vx・vy：速度、yaw：体の向き、home：止まった時の足の位置（体から見て）
+   * approach：スパイクの助走の距離（0なら普通の走り）。大きく踏み出して、踏み切りまでを3歩にする
    * 返すのは、体から見た今の足の位置と高さ
    */
-  update(dt: number, x: number, y: number, vx: number, vy: number, yaw: number, home: [FootHome, FootHome]): [FootOut, FootOut] {
+  update(dt: number, x: number, y: number, vx: number, vy: number, yaw: number, home: [FootHome, FootHome], approach = 0): [FootOut, FootOut] {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const toWorld = (h: FootHome, px: number, py: number) => ({ x: px + h.fwd * c - h.side * s, y: py + h.fwd * s + h.side * c });
     if (!this.feet || dt <= 0) {
@@ -89,7 +95,9 @@ export class Gait {
       const ux = vx / speed, uy = vy / speed;
       const along = ux * c + uy * s;
       const full = Math.min(GAIT.stepMax, GAIT.stepBase + GAIT.stepPerSpeed * speed);
-      const len = along > 0.7 ? full : Math.min(full, GAIT.sideMax + (full - GAIT.sideMax) * Math.max(0, along) / 0.7);
+      const len = approach > 0
+        ? Math.min(GAIT.approachMax, Math.max(GAIT.approachMin, approach / GAIT.approachSteps))
+        : along > 0.7 ? full : Math.min(full, GAIT.sideMax + (full - GAIT.sideMax) * Math.max(0, along) / 0.7);
       this.travel += speed * dt;
       // 体が一歩分進んだら、または足が体から離れすぎたら、遅れている方の足を踏み出す
       const drift = this.feet.map((f, i) => { const h = toWorld(home[i], x, y); return Math.hypot(f.x - h.x, f.y - h.y); });
@@ -99,7 +107,8 @@ export class Gait {
         const dur = Math.min(GAIT.swingMax, Math.max(GAIT.swingMin, (len / speed) * GAIT.swingShare));
         const px = x + vx * dur, py = y + vy * dur;
         const h = toWorld(home[i], px, py);
-        this.step(i, h.x + ux * len * 0.5, h.y + uy * len * 0.5, dur, Math.min(GAIT.liftMax, GAIT.liftBase + GAIT.liftPerSpeed * speed));
+        const lift = approach > 0 ? GAIT.approachLift : Math.min(GAIT.liftMax, GAIT.liftBase + GAIT.liftPerSpeed * speed);
+        this.step(i, h.x + ux * len * 0.5, h.y + uy * len * 0.5, dur, lift);
         this.travel = 0;
       }
     } else if (!swinging) {

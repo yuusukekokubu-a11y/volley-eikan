@@ -133,7 +133,7 @@ export class Motion {
       { fwd: homeFwd(j.thighF, j.kneeF), side: w },
     ];
     if (!grounded) this.gait.reset();
-    const feet = this.gait.update(grounded ? dt : 0, pl.x, pl.y, pl.vx, pl.vy, this.yaw, home);
+    const feet = this.gait.update(grounded ? dt : 0, pl.x, pl.y, pl.vx, pl.vy, this.yaw, home, pl.moveKind === 'approach' ? pl.moveLen : 0);
     this.gaitW = dt === 0 ? (grounded ? 1 : 0) : this.gaitW + ((grounded ? 1 : 0) - this.gaitW) * (1 - Math.exp(-GAIT_RATE * dt));
     // 脚と腕の振りは足の運びに合わせる（手前の足が前に出る時に奥の腕が前へ）
     this.runPhase = this.gait.phase;

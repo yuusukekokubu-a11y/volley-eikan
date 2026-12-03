@@ -77,8 +77,8 @@ export const STANCE = { netDist: 2.0 };
 export const SPLIT = { before: 0.2, dur: 0.3, h: 0.07, moving: 1.0 };
 
 /** 踏み込み・着地の時間（秒） */
-export const JUMP_PREP = 0.25;
-export const JUMP_LAND = 0.3;
+export const JUMP_PREP = 0.32;
+export const JUMP_LAND = 0.35;
 
 /** 触る瞬間に手を寄せ始める時間・離す時間（秒） */
 const CONTACT_IN = 0.3;

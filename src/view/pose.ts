@@ -51,6 +51,21 @@ export const STANCE_POSES = {
 const SPLIT_BEND = 0.35;
 
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+/**
+ * 跳ぶ動きの形
+ *   deep：踏み込みで一番深く沈んだ形、stretch：踏み切りで伸び上がった形、landDeep：着地でつぶれた形
+ *   sinkShare：踏み込みの時間のうち沈む割合（残りで一気に伸び上がる）、landShare：着地の時間のうち沈む割合
+ *   bow：スパイクの空中で上体を反らす量
+ */
+export const JUMP_FORM = {
+  deep: { thigh: 1.0, knee: 1.65, lean: 0.45 },
+  stretch: { thigh: 0.02, knee: 0.08, lean: 0.0 },
+  landDeep: { thigh: 1.1, knee: 1.75, lean: 0.45 },
+  sinkShare: 0.68,
+  landShare: 0.25,
+  bow: 0.28,
+};
+
 /** 片足踏み切りで引き上げる脚の形 */
 const ONE_FOOT_KNEE = { thigh: 1.45, knee: 1.75 };
 /** 踏み切り前に腕を後ろへ引いた角度 */
@@ -118,19 +133,32 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
   } else if (pl.jumpPhase !== 'none') {
     const k = pl.jumpT;
     if (pl.jumpPhase === 'prep') {
-      // 踏み込み：沈み込む
-      const c = smooth(k);
-      leg = { thigh: mix(LEG_POSES.ready.thigh, LEG_POSES.prep.thigh, c), knee: mix(LEG_POSES.ready.knee, LEG_POSES.prep.knee, c), lean: mix(LEG_POSES.ready.lean, LEG_POSES.prep.lean, c) };
-      if (!arms) arms = [ARM_BACK, ARM_BACK];
+      // 踏み込み：腕を後ろへ引きながら深く沈み → 腕を振り上げて一気に伸び上がる
+      const r = LEG_POSES.ready, d = JUMP_FORM.deep, st = JUMP_FORM.stretch;
+      if (k < JUMP_FORM.sinkShare) {
+        const c = smooth(k / JUMP_FORM.sinkShare);
+        leg = { thigh: mix(r.thigh, d.thigh, c), knee: mix(r.knee, d.knee, c), lean: mix(r.lean, d.lean, c) };
+        if (!arms) arms = [mix(PI * 0.15, ARM_BACK, c), mix(PI * 0.15, ARM_BACK, c)];
+      } else {
+        const e = smooth((k - JUMP_FORM.sinkShare) / (1 - JUMP_FORM.sinkShare));
+        leg = { thigh: mix(d.thigh, st.thigh, e), knee: mix(d.knee, st.knee, e), lean: mix(d.lean, st.lean, e) };
+        if (!arms) arms = [mix(ARM_BACK, PI * 0.9, e), mix(ARM_BACK, PI * 0.9, e)];
+      }
     } else if (pl.jumpPhase === 'air') {
-      // 空中：踏み切りで伸びて → 脚をたたむ → 着地に向けて伸ばす
-      const fold = Math.sin(PI * k);
-      leg = { thigh: mix(LEG_POSES.airStraight.thigh, LEG_POSES.airTucked.thigh, fold), knee: mix(LEG_POSES.airStraight.knee, LEG_POSES.airTucked.knee, fold), lean: LEG_POSES.airTucked.lean };
+      // 空中：伸び上がったまま上がり → 脚をたたむ（スパイクは上体を反らす）→ 着地に向けて脚を伸ばす
+      const st = JUMP_FORM.stretch, tk = LEG_POSES.airTucked;
+      const fold = k < 0.2 ? smooth(k / 0.2) * 0.6 : 0.6 + 0.4 * Math.sin(PI * Math.min(1, (k - 0.2) / 0.8));
+      const out = k > 0.75 ? smooth((k - 0.75) / 0.25) : 0;
+      const f = fold * (1 - out);
+      leg = { thigh: mix(st.thigh, tk.thigh, f), knee: mix(st.knee, tk.knee, f), lean: tk.lean };
+      if (pl.pose === 'spike' && pl.poseT < 0.6) leg.lean -= JUMP_FORM.bow * Math.sin(PI * Math.min(1, pl.poseT / 0.6));
       if (!arms) arms = [PI * 0.8, PI * 0.8];
     } else {
-      // 着地：膝で沈んでから戻る
-      const c = k < 0.35 ? smooth(k / 0.35) : 1 - smooth((k - 0.35) / 0.65);
-      leg = { thigh: mix(LEG_POSES.airStraight.thigh, LEG_POSES.land.thigh, c), knee: mix(LEG_POSES.airStraight.knee, LEG_POSES.land.knee, c), lean: mix(LEG_POSES.ready.lean, LEG_POSES.land.lean, c) };
+      // 着地：膝でつぶれるように一気に沈み、ゆっくり戻る。腕は前へ出して釣り合いを取る
+      const ld = JUMP_FORM.landDeep, as = LEG_POSES.airStraight;
+      const c = k < JUMP_FORM.landShare ? smooth(k / JUMP_FORM.landShare) : 1 - smooth((k - JUMP_FORM.landShare) / (1 - JUMP_FORM.landShare));
+      leg = { thigh: mix(as.thigh, ld.thigh, c), knee: mix(as.knee, ld.knee, c), lean: mix(LEG_POSES.ready.lean, ld.lean, c) };
+      if (!arms) arms = [PI * (0.15 + 0.2 * c), PI * (0.15 + 0.2 * c)];
     }
     thighN = leg.thigh; kneeN = leg.knee; thighF = leg.thigh - 0.1; kneeF = leg.knee + 0.05;
     lean = leg.lean;

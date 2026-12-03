@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerFrame } from '../src/view/playback';
-import { hipHeight, targetJoints } from '../src/view/pose';
+import { hipHeight, JUMP_FORM, targetJoints } from '../src/view/pose';
 
 const base: PlayerFrame = {
   id: 'p', team: 'A', number: 1, role: 'OH', height: 1.85, x: 0, y: 0, z: 0,
@@ -24,13 +24,15 @@ describe('人形のポーズ', () => {
     expect(b.thighN).toBeLessThan(b.thighF);
   });
 
-  it('踏み込みで沈み、空中の真ん中で脚をたたみ、着地で沈む', () => {
-    const prep = targetJoints({ ...base, jumpPhase: 'prep', jumpT: 1 }, 0);
+  it('踏み込みで沈んでから伸び上がり、空中の真ん中で脚をたたみ、着地で沈む', () => {
+    const prep = targetJoints({ ...base, jumpPhase: 'prep', jumpT: JUMP_FORM.sinkShare }, 0);
+    const kick = targetJoints({ ...base, jumpPhase: 'prep', jumpT: 1 }, 0);
     const air = targetJoints({ ...base, jumpPhase: 'air', jumpT: 0.5 }, 0);
     const takeoff = targetJoints({ ...base, jumpPhase: 'air', jumpT: 0 }, 0);
-    const land = targetJoints({ ...base, jumpPhase: 'land', jumpT: 0.35 }, 0);
+    const land = targetJoints({ ...base, jumpPhase: 'land', jumpT: JUMP_FORM.landShare }, 0);
     const ready = targetJoints(base, 0);
     expect(prep.kneeN).toBeGreaterThan(ready.kneeN);
+    expect(kick.kneeN).toBeLessThan(ready.kneeN);
     expect(air.kneeN).toBeGreaterThan(takeoff.kneeN);
     expect(land.kneeN).toBeGreaterThan(ready.kneeN);
   });
