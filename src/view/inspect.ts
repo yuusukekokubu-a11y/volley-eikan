@@ -30,6 +30,7 @@ function isRebound(e: ActionEv, r: RallyRecord): boolean {
  */
 const WANTED: { key: string; label: string; match: (e: ActionEv, r: RallyRecord) => boolean; lead: number; trait?: string }[] = [
   { key: 'spike', label: 'スパイク', match: e => e.action === 'spike' && !e.info?.direct, lead: 2.0 },
+  { key: 'tip', label: 'フェイント', match: e => e.action === 'tip', lead: 2.0 },
   { key: 'jserve', label: 'ジャンプサーブ', match: e => e.action === 'serve' && e.info?.serveType !== 'float', lead: 1.5 },
   { key: 'block', label: 'ブロック', match: e => e.action === 'block', lead: 1.6 },
   { key: 'receive', label: 'レシーブ', match: e => (e.action === 'receive' || e.action === 'dig') && e.pos.z > 0.3, lead: 1.8 },
