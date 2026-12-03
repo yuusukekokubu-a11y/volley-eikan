@@ -36,6 +36,9 @@ export const BODY = {
   runSpeedMin: 4.5,
   runSpeedMax: 6.5,
   runAccel: 8,
+  /** 構えた所からの一歩目は速い：速さ quickSpeed（m/s）までは quickAccel（m/s²）で加速する */
+  quickAccel: 16,
+  quickSpeed: 2.5,
   runDecel: 14,
   /** 横移動（ブロック）の速さ */
   sideSpeedMin: 2.0,
@@ -45,7 +48,7 @@ export const BODY = {
   readMin: 0.08,
   readFloor: 0.05,
   /** 飛びつきで届く追加の距離 */
-  lunge: 1.8,
+  lunge: 1.5,
   /** 飛びつきで届く分のうち、飛び込まずに一歩踏み出して手を伸ばせば届く分 */
   stepReach: 0.8,
   /** 飛びつきの最後の一歩にかける時間（見た目だけ。走って間に合わない分をこの間に詰める。runCap.ts） */
@@ -693,7 +696,7 @@ export const DIG = {
  */
 export const CHASE = {
   /** 追いかけ始めるまでの遅れ（秒。ボールがはじかれたのを見てから） */
-  react: 0.3,
+  react: 0.33,
   /** 追える範囲（自分の側の座標 u：ネットからの距離、v：横）。これより遠いと壁や物に当たって追えない */
   maxU: 13.5, maxV: 8.5,
   /** 低い位置で触る（飛びつく）高さ（m） */

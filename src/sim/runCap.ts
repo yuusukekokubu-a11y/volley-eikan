@@ -1,5 +1,5 @@
 // 走りの速さの付け方（記録と描画で共通）と、記録の仕上げ。
-// 走りは、今の速さ v0 から BODY.runAccel で加速し、一番速いところ v で走り、BODY.runDecel で止まる（noStop なら止まらない）。
+// 走りは、今の速さ v0 から加速し（accel.ts）、一番速いところ v で走り、BODY.runDecel で止まる（noStop なら止まらない）。
 // 記録の仕上げ（capMoveSpeeds）：一番速いところがその選手の走る速さの上限を超える移動を直す（記録だけ。判定や結果は変えない）
 //   ・ボールに触る直前の移動 → 「走る部分」と「最後の一歩（飛び込み、BODY.lungeTime）」に分ける（飛びつきで届く分を走りに含めない）
 //   ・踏み切りに着く移動（助走）→ そのまま（助走の動きで見せる）
@@ -7,6 +7,7 @@
 
 import { BODY } from './constants';
 import { runSpeed } from './ability';
+import { accelAt, accelSpan } from './accel';
 import type { PlayerPlacement, RallyEvent, Vec2 } from './types';
 
 type MoveEv = Extract<RallyEvent, { type: 'move' }>;
@@ -26,35 +27,47 @@ export interface RunProfile {
 /** 間に合わない時に、加速と減速にかける時間の割合 */
 const RUN_SHORT = { accel: 0.3, decel: 0.25 };
 
-/** d を dur 秒で走る時の速さの付け方 */
+/** d を dur 秒で走る時の速さの付け方（加速は accel.ts の形） */
 export function runProfile(d: number, dur: number, v0: number, noStop: boolean): RunProfile | undefined {
   if (d < 1e-4 || dur <= 0) return undefined;
-  const a = BODY.runAccel, b = BODY.runDecel;
-  const ca = 1 / (2 * a), cb = noStop ? 0 : 1 / (2 * b);
-  // d = v·dur − (v − v0)²·ca − v²·cb を v について解く（小さい方の解）
-  const A = ca + cb, B = dur + 2 * ca * v0, C = ca * v0 * v0 + d;
-  const disc = B * B - 4 * A * C;
-  if (disc >= 0) {
-    const v = (B - Math.sqrt(disc)) / (2 * A);
-    if (v >= v0) {
-      const ta = (v - v0) / a, tb = noStop ? dur : dur - v / b;
-      if (ta <= tb + 1e-9) return { v0, v, ta, tb, forced: false };
-    } else {
-      // 今の速さのままでは行き過ぎる：その場の速さを落として、止まるまでの減速だけにする
-      return runProfile(d, dur, 0, noStop);
+  const b = BODY.runDecel;
+  const td = (v: number) => (noStop ? 0 : v / b);
+  // 一番速いところ v の時：加速の時間・距離、そのまま走る時間、止まるまでの距離
+  const span = (v: number) => accelSpan(v0, v);
+  const dist = (v: number) => { const s = span(v); return s.d + v * (dur - s.t - td(v)) + v * td(v) / 2; };
+  const fits = (v: number) => span(v).t + td(v) <= dur;
+  if (fits(v0) && dist(v0) <= d) {
+    // 間に合う一番速いところの上限（加速と減速だけで時間を使い切る速さ）を探し、その中で距離が合う速さを探す
+    let lo = v0, hi = v0 + 1;
+    while (fits(hi) && hi < 60) hi *= 2;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
+    const vTop = lo;
+    if (dist(vTop) >= d) {
+      let l = v0, h = vTop;
+      for (let i = 0; i < 40; i++) { const m = (l + h) / 2; if (dist(m) < d) l = m; else h = m; }
+      const v = h;
+      return { v0, v, ta: span(v).t, tb: dur - td(v), forced: false };
     }
+  } else if (v0 > 0) {
+    // 今の速さのままでは行き過ぎる・止まりきれない：その場の速さを落として考える
+    return runProfile(d, dur, 0, noStop);
   }
   const fa = RUN_SHORT.accel, fb = noStop ? 0 : RUN_SHORT.decel;
   return { v0: 0, v: d / (dur * (1 - (fa + fb) / 2)), ta: fa * dur, tb: dur * (1 - fb), forced: true };
 }
 
+/** 加速の間：t 秒後の速さと距離（間に合わない時の形は一定の加速） */
+function accelPart(p: RunProfile, t: number): { v: number; d: number } {
+  if (p.forced) { const a = p.ta > 0 ? (p.v - p.v0) / p.ta : 0; return { v: p.v0 + a * t, d: p.v0 * t + (a * t * t) / 2 }; }
+  return accelAt(p.v0, p.v, t);
+}
+
 /** 走り始めから t 秒で進んだ距離 */
 export function runDistAt(p: RunProfile, dur: number, t: number): number {
-  const { v0, v, ta, tb } = p;
+  const { v, ta, tb } = p;
   const tt = Math.min(Math.max(t, 0), dur);
-  const acc = ta > 0 ? (v - v0) / ta : 0;
-  if (tt <= ta) return v0 * tt + (acc * tt * tt) / 2;
-  const sa = v0 * ta + (acc * ta * ta) / 2;
+  if (tt <= ta) return accelPart(p, tt).d;
+  const sa = accelPart(p, ta).d;
   if (tt <= tb) return sa + v * (tt - ta);
   const td = dur - tb;
   const dec = td > 0 ? v / td : 0;
@@ -67,18 +80,14 @@ export function runSpeedAt(p: RunProfile, dur: number, t: number): number {
   const { v0, v, ta, tb } = p;
   if (t <= 0) return v0;
   if (t >= dur) return tb >= dur ? v : 0;
-  if (t <= ta) return v0 + ((v - v0) * t) / ta;
+  if (t <= ta) return accelPart(p, t).v;
   if (t <= tb) return v;
   return v * (1 - (t - tb) / (dur - tb));
 }
 
 /** 今の速さ v0 から走り出して、time 秒で進める距離（止まらない） */
 function reachFrom(v0: number, vmax: number, time: number): number {
-  const a = BODY.runAccel;
-  const v1 = Math.max(v0, vmax);
-  const ta = (v1 - v0) / a;
-  if (time <= ta) return v0 * time + (a * time * time) / 2;
-  return v0 * ta + (a * ta * ta) / 2 + v1 * (time - ta);
+  return accelAt(v0, vmax, time).d;
 }
 
 /** 今の速さ v0 から走り出して、d 先で止まるまでの時間 */

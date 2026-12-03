@@ -1,5 +1,6 @@
 // 能力値から試合で使う値を出す。
 
+import { accelAt, accelSpan } from './accel';
 import { APTITUDE, BODY } from './constants';
 import type { Abilities, Player, Role } from './types';
 
@@ -47,17 +48,18 @@ export function runSpeed(speed: number): number {
 /** 止まった所から走り出して、time 秒で進める距離（加速して上限の速さに達したら、そのまま走る） */
 export function runDist(time: number, speed: number): number {
   if (time <= 0) return 0;
-  const v = runSpeed(speed), a = BODY.runAccel, tv = v / a;
-  return time < tv ? (a * time * time) / 2 : v * (time - tv / 2);
+  return accelAt(0, runSpeed(speed), time).d;
 }
 
 /** 止まった所から走り出して d 先で止まるまでの時間（加速・上限の速さ・減速） */
 export function runTime(d: number, speed: number): number {
   if (d <= 0) return 0;
-  const v = runSpeed(speed), a = BODY.runAccel, b = BODY.runDecel;
-  const c = 1 / (2 * a) + 1 / (2 * b);
-  if (d < v * v * c) { const vp = Math.sqrt(d / c); return vp / a + vp / b; }
-  return d / v + v * c;
+  const vmax = runSpeed(speed), b = BODY.runDecel;
+  const need = (v: number) => accelSpan(0, v).d + (v * v) / (2 * b);
+  if (d >= need(vmax)) return accelSpan(0, vmax).t + (d - need(vmax)) / vmax + vmax / b;
+  let lo = 0, hi = vmax;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (need(m) < d) lo = m; else hi = m; }
+  return accelSpan(0, hi).t + hi / b;
 }
 
 export function sideSpeed(speed: number): number {
