@@ -4,12 +4,14 @@
 
 import type { Frame, PlayerFrame } from './playback';
 import { Gait, type FootOut } from './gait';
-import { blendJoints, FIG, STANCE_POSES, targetJoints, type Joints } from './pose';
+import { blendJoints, FIG, spikeForm, STANCE_POSES, targetJoints, type Joints } from './pose';
 
 /** 待機中の足踏みの速さ（ラジアン/秒。2πで左右1回ずつ） */
 const IDLE_STEP_RATE = 7.5;
 /** 関節の動きを目標に寄せる速さ（1秒あたり） */
 const BLEND_RATE = 14;
+/** スパイク・フェイントの腕は素早く振るので、関節の追いつく速さを上げる */
+const SWING_BLEND_RATE = 45;
 /** 体の向きを目標に寄せる速さ（1秒あたり）と、向きを変える速さの上限（ラジアン/秒。くるっと回らないように） */
 const FACE_RATE = 9;
 const TURN_MAX = 7;
@@ -77,6 +79,10 @@ export class Motion {
     const target = targetJoints(pl, this.runPhase);
     const k = dt === 0 ? 0 : 1 - Math.exp(-BLEND_RATE * dt);
     this.joints = !this.joints || dt === 0 ? target : blendJoints(this.joints, target, k);
+    if (dt > 0 && (pl.pose === 'spike' || pl.pose === 'tip')) {
+      const k2 = 1 - Math.exp(-SWING_BLEND_RATE * dt);
+      for (const key of ['armN', 'armF', 'elbowN', 'elbowF', 'lean'] as const) this.joints[key] += (target[key] - this.joints[key]) * (k2 - k) / (1 - k);
+    }
     const j = { ...this.joints };
 
     // 体の向き（向きを変える速さには上限がある）
@@ -117,6 +123,8 @@ export class Motion {
       const rel = wrap(Math.atan2(fr.ball.y - pl.y, fr.ball.x - pl.x) - this.yaw);
       twist = clampN(rel * 0.3, -0.45, 0.45);
     }
+    // スパイク・フェイント：振りかぶりで打つ腕の側の肩を引き、打って前へ出す
+    if (pl.pose === 'spike' || pl.pose === 'tip') twist = twist * 0.3 + spikeForm(pl.pose, pl.poseT)[5] * (pl.left ? -1 : 1);
     const running = pl.speed > 0.5 && grounded;
     const runAmt = running ? Math.min(1.2, pl.speed / 4.5) : 0;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerFrame } from '../src/view/playback';
-import { hipHeight, JUMP_FORM, targetJoints } from '../src/view/pose';
+import { hipHeight, hitShare, JUMP_FORM, SPIKE_FORM, spikeForm, targetJoints } from '../src/view/pose';
 
 const base: PlayerFrame = {
   id: 'p', team: 'A', number: 1, role: 'OH', height: 1.85, x: 0, y: 0, z: 0,
@@ -46,5 +46,25 @@ describe('人形のポーズ', () => {
     const j = targetJoints({ ...base, pose: 'block', poseT: 0.5, jumpPhase: 'air', jumpT: 0.5 }, 0);
     expect(j.armN).toBeGreaterThan(Math.PI * 0.9);
     expect(j.kneeN).toBeGreaterThan(1);
+  });
+});
+
+describe('スパイク・フェイントの腕', () => {
+  it('スパイクは振りかぶって（頭の後ろ）、打つ瞬間は上、打った後は振り下ろす', () => {
+    const c = hitShare('spike');
+    const cock = spikeForm('spike', c - SPIKE_FORM.swing - 0.01);
+    const hit = spikeForm('spike', c);
+    const fin = spikeForm('spike', 1);
+    expect(cock[0]).toBeGreaterThan(Math.PI);
+    expect(hit[0]).toBeCloseTo(SPIKE_FORM.hit, 5);
+    expect(fin[0]).toBeLessThan(Math.PI * 0.3);
+    expect(cock[4]).toBeLessThan(0);
+    expect(spikeForm('spike', c + 0.15)[4]).toBeGreaterThan(0);
+  });
+
+  it('フェイントは腕を伸ばして触り、振り抜かない', () => {
+    const c = hitShare('tip');
+    expect(spikeForm('tip', c)[0]).toBeCloseTo(SPIKE_FORM.tip.reach, 5);
+    expect(spikeForm('tip', 1)[0]).toBeGreaterThan(Math.PI * 0.5);
   });
 });

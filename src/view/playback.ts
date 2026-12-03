@@ -114,7 +114,7 @@ type ActionEv = Extract<RallyEvent, { type: 'action' }>;
 type JumpEv = Extract<RallyEvent, { type: 'jump' }>;
 
 /** ポーズを取る時間（動作の時刻の前後、秒）。前の時間は「着いてから」に切り詰める */
-const POSE_WINDOW: Partial<Record<ActionType, { pose: Pose; before: number; after: number }>> = {
+export const POSE_WINDOW: Partial<Record<ActionType, { pose: Pose; before: number; after: number }>> = {
   serve: { pose: 'serve', before: 0.6, after: 0.25 },
   toss: { pose: 'toss', before: 0.2, after: 0.35 },
   receive: { pose: 'receive', before: 0.5, after: 0.3 },

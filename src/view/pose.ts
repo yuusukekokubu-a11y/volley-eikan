@@ -5,7 +5,7 @@
 //   肘：0＝まっすぐ、＋で曲げる（前腕が体の前へ）
 //   lean：上体の前傾、pitch：体ごと前に倒れる（飛びつき）
 
-import type { PlayerFrame } from './playback';
+import { POSE_WINDOW, type PlayerFrame } from './playback';
 
 export interface Joints {
   pitch: number;
@@ -55,7 +55,6 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
  * 跳ぶ動きの形
  *   deep：踏み込みで一番深く沈んだ形、stretch：踏み切りで伸び上がった形、landDeep：着地でつぶれた形
  *   sinkShare：踏み込みの時間のうち沈む割合（残りで一気に伸び上がる）、landShare：着地の時間のうち沈む割合
- *   bow：スパイクの空中で上体を反らす量
  */
 export const JUMP_FORM = {
   deep: { thigh: 1.0, knee: 1.65, lean: 0.45 },
@@ -63,8 +62,59 @@ export const JUMP_FORM = {
   landDeep: { thigh: 1.1, knee: 1.75, lean: 0.45 },
   sinkShare: 0.68,
   landShare: 0.25,
-  bow: 0.28,
 };
+
+/**
+ * スパイク・フェイントの腕と上体（角度はラジアン。腕は0が真下、π/2が前、πが真上、πより大きいと頭の後ろ）
+ *   cock：振りかぶった打つ腕、hit：打つ瞬間、finish：振り抜いた後、swing：振り下ろす時間（動作の時間に対する割合）
+ *   aim：打たない方の腕でボールを指す角度、pull：打つ瞬間に引き下ろした角度
+ *   arch：振りかぶりで上体を反らす量、crunch：打った後に上体を丸める量
+ *   twist：振りかぶりで打つ腕の側の肩を引く・打った後に前へ出す（上体のひねり）
+ *   tip：フェイント。途中まで同じ振りかぶりで、打つ瞬間に腕を伸ばして指先で置く（reach：腕の角度、slow：振りの遅さ）
+ */
+export const SPIKE_FORM = {
+  cock: PI * 1.3, cockElbow: 1.7,
+  hit: PI * 0.93, hitElbow: 0.05,
+  finish: PI * 0.12, finishElbow: 0.5,
+  swing: 0.2,
+  aim: PI * 0.92, pull: PI * 0.3,
+  arch: 0.3, crunch: 0.35,
+  twist: 0.45,
+  tip: { reach: PI * 0.97, elbow: 0.1, finish: PI * 0.75, slow: 1.8 },
+};
+
+/** 動作の時間のうち、触る瞬間までの割合 */
+export function hitShare(pose: 'spike' | 'tip'): number {
+  const w = POSE_WINDOW[pose]!;
+  return w.before / (w.before + w.after);
+}
+
+/**
+ * スパイク・フェイントの形：[打つ腕, 打たない腕, 打つ腕の肘, 打たない腕の肘, 上体の反り（−で反る）, ひねり]。
+ * 振りかぶり → 振り下ろし（だんだん速く）→ 触る → 振り抜き
+ */
+export function spikeForm(pose: 'spike' | 'tip', t: number): [number, number, number, number, number, number] {
+  const S = SPIKE_FORM, c = hitShare(pose);
+  const tip = pose === 'tip';
+  const swing = S.swing * (tip ? S.tip.slow : 1);
+  const s0 = c - swing;
+  const hitA = tip ? S.tip.reach : S.hit, hitE = tip ? S.tip.elbow : S.hitElbow;
+  if (t < s0) {
+    // 振りかぶる：打つ腕を頭の後ろへ引き、打たない腕でボールを指す。上体を反らし、打つ腕の側の肩を引く
+    const k = smooth(t / Math.max(0.01, s0));
+    return [mix(PI * 0.9, S.cock, k), mix(PI * 0.9, S.aim, k), mix(0.3, S.cockElbow, k), 0.15, -S.arch * k, -S.twist * k];
+  }
+  if (t < c) {
+    // 振り下ろす：だんだん速く。打たない腕は引き下ろす
+    const k = (t - s0) / swing, e = k * k;
+    return [mix(S.cock, hitA, e), mix(S.aim, S.pull, smooth(k)), mix(S.cockElbow, hitE, e), mix(0.15, 0.6, k), -S.arch * (1 - e), -S.twist * (1 - 2 * e)];
+  }
+  // 振り抜く（フェイントは腕を伸ばしたまま少し下ろすだけ）
+  const k = smooth((t - c) / (1 - c));
+  const fin = tip ? S.tip.finish : S.finish;
+  const crunch = tip ? S.crunch * 0.3 : S.crunch;
+  return [mix(hitA, fin, k), mix(S.pull, PI * 0.2, k), mix(hitE, S.finishElbow, k), 0.6, crunch * Math.sin(PI * Math.min(1, k * 1.5)), S.twist * (tip ? 0.3 : 1) * (1 - k * 0.5)];
+}
 
 /** 片足踏み切りで引き上げる脚の形 */
 const ONE_FOOT_KNEE = { thigh: 1.45, knee: 1.75 };
@@ -79,13 +129,11 @@ const smooth = (k: number) => {
 export function armAngles(pl: PlayerFrame): [number, number] | undefined {
   const t = pl.poseT;
   switch (pl.pose) {
-    case 'spike': {
-      // 振りかぶって（後ろ上）から前へ振り下ろす
-      const a = t < 0.6 ? PI * (1.25 - 0.1 * (t / 0.6)) : PI * (1.15 - 0.7 * ((t - 0.6) / 0.4));
-      return [a, PI * 0.75];
+    case 'spike':
+    case 'tip': {
+      const f = spikeForm(pl.pose, t);
+      return [f[0], f[1]];
     }
-    case 'tip':
-      return [PI * 0.95, PI * 0.6];
     case 'toss':
       // サーブトス：奥の手（ボールを持つ手）で上へ放り上げる
       return [PI * 0.2, PI * (0.5 + 0.45 * smooth(t / 0.5))];
@@ -151,7 +199,7 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
       const out = k > 0.75 ? smooth((k - 0.75) / 0.25) : 0;
       const f = fold * (1 - out);
       leg = { thigh: mix(st.thigh, tk.thigh, f), knee: mix(st.knee, tk.knee, f), lean: tk.lean };
-      if (pl.pose === 'spike' && pl.poseT < 0.6) leg.lean -= JUMP_FORM.bow * Math.sin(PI * Math.min(1, pl.poseT / 0.6));
+      if (pl.pose === 'spike' || pl.pose === 'tip') leg.lean += spikeForm(pl.pose, pl.poseT)[4];
       if (!arms) arms = [PI * 0.8, PI * 0.8];
     } else {
       // 着地：膝でつぶれるように一気に沈み、ゆっくり戻る。腕は前へ出して釣り合いを取る
@@ -219,8 +267,7 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
 export function elbowAngles(pl: PlayerFrame): [number, number] {
   const t = pl.poseT;
   switch (pl.pose) {
-    case 'spike': return t < 0.6 ? [1.5, 0.35] : [0.12, 0.45]; // 肘を引いて振りかぶり、伸ばして打つ
-    case 'tip': return [0.45, 0.4];
+    case 'spike': case 'tip': { const f = spikeForm(pl.pose, t); return [f[2], f[3]]; }
     case 'toss': return [0.4, 0.15];
     case 'block': return [0.06, 0.06];
     case 'set': return [1.35, 1.35];                           // 額の上で肘を曲げて受ける
