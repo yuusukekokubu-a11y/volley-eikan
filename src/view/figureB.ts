@@ -174,7 +174,13 @@ export class FigureB implements Figure {
       };
       // 片手で打つ時は打つ腕（右利きは右手＝手前の手、左利きは左手）
       if (c.hands === 'hit') put(pl.left ? this.handF : this.handN, 0);
-      else {
+      else if (c.handPos) {
+        // 手ごとの置き場所（ブロック）：右手＝手前の手
+        for (const [m, p, side] of [[this.handN, c.handPos[0], 1], [this.handF, c.handPos[1], -1]] as const) {
+          const from = new THREE.Vector3(0, B.shoulderY * F, side * B.shoulderSide * F);
+          m.position.lerp(handGoal(this.upper, p, from, 0), c.w);
+        }
+      } else {
         const s = handSpread(c.action);
         put(this.handN, s);
         put(this.handF, -s);

@@ -31,7 +31,18 @@ export interface Contact {
   /** both＝両手（レシーブ・トス・ブロック）、hit＝利き腕（スパイク・サーブ） */
   hands: 'both' | 'hit';
   action: ActionType;
+  /** 両手の置き場所を手ごとに決める時（ブロック）：[右手, 左手]（世界座標） */
+  handPos?: [Vec3, Vec3];
 }
+
+/**
+ * ブロックの見せ方（見た目だけ。試合の計算は変えない）
+ *   over：手をネットの上から相手側へ突き出す距離（m）
+ *   spread：手の間隔の半分（1枚の時・外側の手）、meet：隣のブロッカーと内側の手どうしの間隔（m）、spreadMax：内側の手を寄せる上限
+ *   release：着地のこれだけ前まで手を突き出したままにする（秒）
+ *   turn：着地からこの時間は、ボールの方へ素早く振り向く（秒）
+ */
+export const BLOCK_VIEW = { over: 0.15, spread: 0.17, meet: 0.08, spreadMax: 0.4, release: 0.1, turn: 0.5 };
 
 export interface PlayerFrame {
   id: string;
@@ -69,6 +80,8 @@ export interface PlayerFrame {
   contact?: Contact;
   /** 動作のために向く点（世界座標）。なければ移動の方向かボールの方を向く */
   faceTo?: Vec2;
+  /** ブロックの着地の直後：ボールの方へ素早く振り向く */
+  quickTurn?: boolean;
   /** 構え：receive＝サーブレシーブ、defend＝相手の攻撃を待つ守備、net＝ネット前でブロックに備える */
   stance?: Stance;
   /** スプリットステップ（相手が打つ瞬間に合わせた小さな跳び）の進み具合 0〜1 */
@@ -188,6 +201,27 @@ export class Playback {
       cur.set(e.playerId, seg);
     }
     this.serveDrift(rec);
+    this.blockWalls();
+  }
+
+  /** ブロックの手の置き場所（BLOCK_VIEW）。同じ時に跳ぶ2枚・3枚は、内側の手を寄せて壁にする */
+  private blockHands = new Map<ActionEv, [Vec3, Vec3]>();
+  private blockWalls() {
+    const blocks = this.allActions.filter(a => a.action === 'block');
+    for (const a of blocks) {
+      const fx = a.team === 'A' ? 1 : -1;
+      const mates = blocks.filter(b => b !== a && b.team === a.team && Math.abs(b.t - a.t) < 0.05);
+      // 体の右＝ (0, −fx)。右・左の隣までの距離
+      const side = (dir: number) => {
+        const d = mates.map(b => (b.pos.y - a.pos.y) * -fx * dir).filter(x => x > 0);
+        return d.length ? Math.min(BLOCK_VIEW.spreadMax, Math.max(BLOCK_VIEW.spread, Math.min(...d) / 2 - BLOCK_VIEW.meet / 2)) : BLOCK_VIEW.spread;
+      };
+      const x = fx * BLOCK_VIEW.over;
+      this.blockHands.set(a, [
+        { x, y: a.pos.y - fx * side(1), z: a.pos.z },
+        { x, y: a.pos.y + fx * side(-1), z: a.pos.z },
+      ]);
+    }
   }
 
   /** ジャンプサーブの空中の流れを、移動として足す（SERVE_AIR） */
@@ -293,6 +327,7 @@ export class Playback {
       let poseT = 0;
       let contact: Contact | undefined;
       let faceTo: Vec2 | undefined;
+      let quickTurn = false;
       for (const a of this.actions.get(id)!) {
         // ジャンプ系のサーブは、スパイクと同じ腕振りで打つ
         const jumpServe = a.action === 'serve' && !!a.info?.serveType && a.info.serveType !== 'float';
@@ -307,7 +342,13 @@ export class Playback {
         if (!dive && !jumpServe && a.action !== 'spike' && a.action !== 'tip' && a.action !== 'toss') {
           start = Math.max(start, Math.min(arrive, a.t - 0.1));
         }
-        const end = a.t + (dive ? 0.6 : w.after);
+        let end = a.t + (dive ? 0.6 : w.after);
+        // ブロック：跳んでいる間だけ腕を上げ、着地したらすぐボールの方へ振り向く
+        const bj = a.action === 'block' ? this.jumps.get(id)!.find(j => j.t <= a.t + 0.05 && a.t <= j.t + j.dur) : undefined;
+        if (bj) {
+          end = bj.t + bj.dur;
+          if (t > end && t <= end + BLOCK_VIEW.turn) quickTurn = true;
+        }
         if (t >= start && t <= end) {
           pose = dive ? 'dive' : w.pose;
           poseT = (t - start) / (end - start);
@@ -318,10 +359,12 @@ export class Playback {
         if (hands) {
           const inStart = Math.max(a.t - CONTACT_IN, Math.min(start, a.t - 0.1));
           let cw = 0;
+          const hold = bj ? Math.max(CONTACT_HOLD, bj.t + bj.dur - BLOCK_VIEW.release - a.t) : CONTACT_HOLD;
           if (t >= inStart && t < a.t) cw = smooth((t - inStart) / (a.t - inStart));
-          else if (t >= a.t && t <= a.t + CONTACT_HOLD) cw = 1;
-          else if (t > a.t + CONTACT_HOLD && t < a.t + CONTACT_HOLD + CONTACT_OUT) cw = 1 - smooth((t - a.t - CONTACT_HOLD) / CONTACT_OUT);
-          if (cw > (contact?.w ?? 0)) contact = { pos: a.pos, w: cw, hands, action: act };
+          else if (t >= a.t && t <= a.t + hold) cw = 1;
+          else if (t > a.t + hold && t < a.t + hold + CONTACT_OUT) cw = 1 - smooth((t - a.t - hold) / CONTACT_OUT);
+          const hp = this.blockHands.get(a);
+          if (cw > (contact?.w ?? 0)) contact = { pos: a.pos, w: cw, hands, action: act, ...(hp ? { handPos: hp } : {}) };
         }
       }
       // 構え：相手がボールを持っている間、守る側の選手（動作のポーズ・ジャンプの最中を除く）
@@ -344,7 +387,7 @@ export class Playback {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
         ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
         x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
-        jumpPhase, jumpT, contact, faceTo, ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
+        jumpPhase, jumpT, contact, faceTo, ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });
 

@@ -4,7 +4,7 @@ import { RECORD } from '../src/sim/constants';
 import { simulateRally } from '../src/sim/rally';
 import { makeTeam } from '../src/sim/sample';
 import { HEAD, HeadTracker } from '../src/view/figure';
-import { Playback, SERVE_AIR } from '../src/view/playback';
+import { BLOCK_VIEW, Playback, SERVE_AIR } from '../src/view/playback';
 
 describe('ジャンプサーブの見せ方', () => {
   it('打つ瞬間、ボールは体の前・打つ腕の側に来る（試合の記録は変えない）', () => {
@@ -51,5 +51,54 @@ describe('頭の向き', () => {
     expect(Math.abs(head.rotation.y - a)).toBeLessThanOrEqual(HEAD.maxSpeed / 60 + 1e-9);
     for (let i = 2; i <= 90; i++) tr.update(upper, head, fr(i / 60, 3, 3, 1));
     expect(Math.abs(head.rotation.y - a)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('ブロックの見せ方', () => {
+  const A = makeTeam(1, 'A', 'male', 55), B = makeTeam(2, 'B', 'male', 55);
+  const recs = Array.from({ length: 120 }, (_, i) => simulateRally({ gender: 'male', teams: { A, B }, serving: i % 2 ? 'A' : 'B', seed: i + 1 }));
+
+  it('手はネットの上から相手側へ出し、2枚・3枚では内側の手が寄る', () => {
+    let multi = 0;
+    for (const rec of recs) {
+      const pb = new Playback(rec);
+      const blocks = rec.events.filter(e => e.type === 'action' && e.action === 'block');
+      for (const b of blocks) {
+        if (b.type !== 'action') continue;
+        const p = pb.frame(b.t).players.find(q => q.id === b.playerId)!;
+        const hp = p.contact?.handPos;
+        expect(hp).toBeDefined();
+        const fx = b.team === 'A' ? 1 : -1;
+        for (const h of hp!) expect(h.x * fx).toBeCloseTo(BLOCK_VIEW.over, 5);
+        const mates = blocks.filter(m => m !== b && m.type === 'action' && m.team === b.team && Math.abs(m.t - b.t) < 0.05);
+        if (mates.length) {
+          multi++;
+          const near = Math.min(...mates.map(m => Math.abs((m as typeof b).pos.y - b.pos.y)));
+          // 内側の手は、隣との間の真ん中近くまで寄る（離れすぎていなければ）
+          if (near < 2 * (BLOCK_VIEW.spreadMax + BLOCK_VIEW.meet / 2)) {
+            const reachY = Math.max(...hp!.map(h => Math.abs(h.y - b.pos.y)));
+            expect(reachY).toBeCloseTo(Math.max(BLOCK_VIEW.spread, near / 2 - BLOCK_VIEW.meet / 2), 5);
+          }
+        }
+      }
+    }
+    expect(multi).toBeGreaterThan(5);
+  });
+
+  it('着地したら、ボールの方へ素早く振り向く', () => {
+    let n = 0;
+    for (const rec of recs) {
+      const pb = new Playback(rec);
+      for (const b of rec.events) {
+        if (b.type !== 'action' || b.action !== 'block') continue;
+        const j = rec.events.find(e => e.type === 'jump' && e.playerId === b.playerId && e.t <= b.t + 0.05 && b.t <= e.t + e.dur);
+        if (!j || j.type !== 'jump' || j.t + j.dur + 0.1 > rec.duration) continue;
+        const p = pb.frame(j.t + j.dur + 0.1).players.find(q => q.id === b.playerId)!;
+        expect(p.quickTurn).toBe(true);
+        expect(p.pose).not.toBe('block');
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThan(5);
   });
 });

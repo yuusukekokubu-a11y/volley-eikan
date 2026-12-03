@@ -15,6 +15,9 @@ const SWING_BLEND_RATE = 45;
 /** 体の向きを目標に寄せる速さ（1秒あたり）と、向きを変える速さの上限（ラジアン/秒。くるっと回らないように） */
 const FACE_RATE = 9;
 const TURN_MAX = 7;
+/** ブロックの着地の直後に振り向く速さ（向きへ近づく速さ・上限ラジアン／秒） */
+const QUICK_FACE_RATE = 18;
+const QUICK_TURN_MAX = 14;
 /**
  * 走る時の体の向き：この距離より短い移動は、ボールの方を向いたまま横歩き・後ろ歩きで動く（サイドステップ・バックステップ）。
  * 長い移動は進む方を向いて走る
@@ -89,8 +92,9 @@ export class Motion {
     const want = desiredYaw(this.yaw, pl, fr);
     if (dt === 0) this.yaw = want;
     else {
-      const turn = wrap(want - this.yaw) * (1 - Math.exp(-FACE_RATE * dt));
-      this.yaw = wrap(this.yaw + clampN(turn, -TURN_MAX * dt, TURN_MAX * dt));
+      const rate = pl.quickTurn ? QUICK_FACE_RATE : FACE_RATE, max = pl.quickTurn ? QUICK_TURN_MAX : TURN_MAX;
+      const turn = wrap(want - this.yaw) * (1 - Math.exp(-rate * dt));
+      this.yaw = wrap(this.yaw + clampN(turn, -max * dt, max * dt));
     }
     const cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
 
