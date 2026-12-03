@@ -45,7 +45,7 @@ const WANTED: { key: string; label: string; match: (e: ActionEv, r: RallyRecord)
 /** 再生の速さ（現実の速さの何倍か） */
 const SPEEDS = [0.1, 0.25, 0.5, 1];
 const VIEWS: { v: FollowView; label: string }[] = [
-  { v: 'side', label: '横から' }, { v: 'back', label: '後ろから' }, { v: 'front', label: '前から' },
+  { v: 'side', label: '横から' }, { v: 'back', label: '後ろから' }, { v: 'front', label: '前から' }, { v: 'right', label: '右から' },
 ];
 const DIMS = [
   { dim: true, label: '他を薄く' }, { dim: false, label: '全員表示' },

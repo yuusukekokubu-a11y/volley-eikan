@@ -27,7 +27,7 @@ const TV_LOOK = v3(0, 0.9, 1.6);
 const FOLLOW_DIST = 6.5;
 const FOLLOW_FOV = 42;
 
-export type FollowView = 'side' | 'back' | 'front';
+export type FollowView = 'side' | 'back' | 'front' | 'right';
 
 /** 人形を薄くする（確認用）。元の材質は覚えておいて戻せるようにする */
 function setDim(fig: Figure, on: boolean) {
@@ -183,7 +183,7 @@ export class Render3D {
 
   /**
    * 確認用：1人の選手をカメラで追いかける（id が null なら中継の角度に戻す）。
-   * view：side＝手前の横から、back＝後ろから、front＝前から。dim ならほかの選手を薄くする
+   * view：side＝手前の横から、back＝後ろから、front＝前から、right＝選手の右から（真横）。dim ならほかの選手を薄くする
    */
   setFollow(id: string | null, view: FollowView = 'side', dim = true) {
     this.follow = id ? { id, view, dim } : null;
@@ -200,6 +200,7 @@ export class Render3D {
     const k0 = this.dyn.rotation.y !== 0 ? -1 : 1;
     const forward = (pl.team === 'A' ? 1 : -1) * k0; // 相手コートの方向（x）
     const off = f.view === 'side' ? v3(0, -FOLLOW_DIST, 1.6)
+      : f.view === 'right' ? v3(0, -forward * FOLLOW_DIST, 1.2)
       : f.view === 'back' ? v3(-forward * FOLLOW_DIST * 0.9, -1.8, 2.0)
       : v3(forward * FOLLOW_DIST * 0.9, -1.8, 2.0);
     // 下の操作ボタンに足元が隠れないよう、見る点を低めにして選手を画面の上寄りに映す
