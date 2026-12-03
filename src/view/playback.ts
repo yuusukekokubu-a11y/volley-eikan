@@ -61,7 +61,20 @@ export interface PlayerFrame {
   contact?: Contact;
   /** 動作のために向く点（世界座標）。なければ移動の方向かボールの方を向く */
   faceTo?: Vec2;
+  /** 構え：receive＝サーブレシーブ、defend＝相手の攻撃を待つ守備、net＝ネット前でブロックに備える */
+  stance?: Stance;
+  /** スプリットステップ（相手が打つ瞬間に合わせた小さな跳び）の進み具合 0〜1 */
+  split?: number;
 }
+
+export type Stance = 'receive' | 'defend' | 'net';
+
+/**
+ * 構え：ネット前とみなす距離（m）。
+ * スプリットステップ：相手が打つ時刻の before 秒前に跳び、dur 秒で着く。高さ h（m）。動いている（速さ moving 以上）選手はしない
+ */
+export const STANCE = { netDist: 2.0 };
+export const SPLIT = { before: 0.2, dur: 0.3, h: 0.07, moving: 1.0 };
 
 /** 踏み込み・着地の時間（秒） */
 export const JUMP_PREP = 0.25;
@@ -119,6 +132,8 @@ export class Playback {
   private jumps = new Map<string, JumpEv[]>();
   private actions = new Map<string, ActionEv[]>();
   private place = new Map<string, Vec2>();
+  /** すべての動作（時刻の順） */
+  private allActions: ActionEv[] = [];
 
   /** ラリーの後にボールが弾んで転がる道すじ（見た目だけ。ballRoll.ts） */
   private roll: { t0: number; pts: Vec3[] };
@@ -132,6 +147,7 @@ export class Playback {
       this.actions.set(pl.playerId, []);
       this.place.set(pl.playerId, pl.pos);
     }
+    this.allActions = rec.events.filter((e): e is ActionEv => e.type === 'action');
     for (const e of rec.events) {
       if (e.type === 'jump') this.jumps.get(e.playerId)!.push(e);
       else if (e.type === 'action') this.actions.get(e.playerId)!.push(e);
@@ -182,7 +198,21 @@ export class Playback {
     return undefined;
   }
 
+  /** その時刻の、チームごとの構え（相手がボールを持っている間だけ）と、相手が打つ時刻 */
+  private stanceOf(t: number): { team?: TeamId; kind?: 'receive' | 'defend'; hits: { team: TeamId; t: number }[] } {
+    const acts = this.allActions;
+    const hits = acts.filter(a => a.action === 'serve' || a.action === 'spike' || a.action === 'tip' || a.action === 'dump').map(a => ({ team: a.team, t: a.t }));
+    const serve = acts.find(a => a.action === 'serve');
+    const last = [...acts].reverse().find(a => a.t <= t);
+    // サーブを打つ前と、サーブが飛んでいる間は、受ける側がサーブレシーブの構え
+    if (serve && (!last || last === serve || last.action === 'toss')) return { team: serve.team === 'A' ? 'B' : 'A', kind: 'receive', hits };
+    if (!last || last.action === 'block') return { hits };
+    // 相手が触った後（相手が攻撃を組み立てている・打った）は、守る側が構える
+    return { team: last.team === 'A' ? 'B' : 'A', kind: 'defend', hits };
+  }
+
   frame(t: number): Frame {
+    const st = this.stanceOf(t);
     const players: PlayerFrame[] = this.rec.placements.map(pl => {
       const id = pl.playerId;
       const pos = this.posAt(id, t);
@@ -258,9 +288,26 @@ export class Playback {
           if (cw > (contact?.w ?? 0)) contact = { pos: a.pos, w: cw, hands, action: act };
         }
       }
+      // 構え：相手がボールを持っている間、守る側の選手（動作のポーズ・ジャンプの最中を除く）
+      let stance: Stance | undefined;
+      let split: number | undefined;
+      const speed = Math.hypot(vx, vy);
+      if (st.team === pl.team && pose === 'ready' && jumpPhase === 'none') {
+        stance = st.kind === 'receive' ? (pl.role === 'S' ? undefined : 'receive')
+          : Math.abs(pos.x) < STANCE.netDist ? 'net' : 'defend';
+        // スプリットステップ：相手が打つ瞬間に合わせて小さく跳ぶ
+        if (stance && speed < SPLIT.moving) {
+          for (const h of st.hits) {
+            if (h.team === pl.team) continue;
+            const u = (t - (h.t - SPLIT.before)) / SPLIT.dur;
+            if (u > 0 && u < 1) { split = u; z = Math.max(z, SPLIT.h * Math.sin(Math.PI * u)); }
+          }
+        }
+      }
       return {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
-        x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed: Math.hypot(vx, vy), moveKind, moveT, moveLen,
+        ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
+        x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
         jumpPhase, jumpT, contact, faceTo, ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });

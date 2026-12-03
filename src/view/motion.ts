@@ -4,7 +4,7 @@
 
 import type { Frame, PlayerFrame } from './playback';
 import { Gait, type FootOut } from './gait';
-import { blendJoints, FIG, targetJoints, type Joints } from './pose';
+import { blendJoints, FIG, STANCE_POSES, targetJoints, type Joints } from './pose';
 
 /** 待機中の足踏みの速さ（ラジアン/秒。2πで左右1回ずつ） */
 const IDLE_STEP_RATE = 7.5;
@@ -126,9 +126,11 @@ export class Motion {
     const footX = (t: number, kn: number) => (thigh * Math.sin(t) + shin * Math.sin(t - kn)) * FIG.stride + 0.02 * F;
     // 止まった時の足の位置：構え（脚の角度）どおりの前後、走っている時は体の真下
     const homeFwd = (t: number, kn: number) => (runAmt > 0 ? 0.02 * F : footX(t, kn));
+    // 構えている時は足を広げる
+    const w = FIG.hipSide * F * (pl.stance ? STANCE_POSES[pl.stance].width : 1);
     const home: [{ fwd: number; side: number }, { fwd: number; side: number }] = [
-      { fwd: homeFwd(j.thighN, j.kneeN), side: -FIG.hipSide * F },
-      { fwd: homeFwd(j.thighF, j.kneeF), side: FIG.hipSide * F },
+      { fwd: homeFwd(j.thighN, j.kneeN), side: -w },
+      { fwd: homeFwd(j.thighF, j.kneeF), side: w },
     ];
     if (!grounded) this.gait.reset();
     const feet = this.gait.update(grounded ? dt : 0, pl.x, pl.y, pl.vx, pl.vy, this.yaw, home);

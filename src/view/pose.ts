@@ -36,6 +36,20 @@ export const LEG_POSES = {
   dive: { thigh: -0.15, knee: 0.35, lean: 0.15 },     // 飛びつき（体ごと前に倒れる）
 };
 
+/**
+ * 構え（playback.ts の stance）：脚と上体、腕の角度 [手前, 奥]、肘の曲げ、足の幅（ふだんの何倍か）
+ *   receive：サーブレシーブ。腰を落として、両腕を膝の前に軽く出す
+ *   defend：相手の攻撃を待つ守備。さらに低く、腕を前の低い所に
+ *   net：ネット前。膝を軽く曲げ、手を肩の高さに上げる
+ */
+export const STANCE_POSES = {
+  receive: { thigh: 0.8, knee: 1.25, lean: 0.42, arms: [PI * 0.22, PI * 0.22], elbows: 0.45, width: 1.55 },
+  defend: { thigh: 0.9, knee: 1.4, lean: 0.48, arms: [PI * 0.17, PI * 0.17], elbows: 0.6, width: 1.65 },
+  net: { thigh: 0.45, knee: 0.8, lean: 0.08, arms: [PI * 0.6, PI * 0.6], elbows: 1.55, width: 1.25 },
+};
+/** スプリットステップ：着く時に膝を曲げる量 */
+const SPLIT_BEND = 0.35;
+
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 /** 片足踏み切りで引き上げる脚の形 */
 const ONE_FOOT_KNEE = { thigh: 1.45, knee: 1.75 };
@@ -139,6 +153,13 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
     kneeN = 0.45 + 1.1 * a * Math.max(0, -Math.cos(runPhase + 0.4));
     kneeF = 0.45 + 1.1 * a * Math.max(0, Math.cos(runPhase + 0.4));
     lean = 0.15 + 0.2 * a;
+    if (pl.stance && pl.speed < 3) {
+      // 構えたままの小さな移動（横歩き・後ろ歩き）：腰を落としたまま、脚の振りは小さく
+      const sp = STANCE_POSES[pl.stance];
+      thighN = sp.thigh + 0.25 * a * s; thighF = sp.thigh - 0.1 - 0.25 * a * s;
+      kneeN = sp.knee; kneeF = sp.knee;
+      lean = sp.lean;
+    }
     if (!arms) {
       const swing: [number, number] = [PI * 0.1 - 0.7 * a * s, PI * 0.1 + 0.7 * a * s];
       if (pl.moveKind === 'approach') {
@@ -148,9 +169,16 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
         lean += 0.15 * back;
       } else arms = swing;
     }
+  } else if (pl.stance) {
+    // 構え：腰を落とす（スプリットステップの着地で一度深く沈む）
+    const sp = STANCE_POSES[pl.stance];
+    const bend = pl.split !== undefined && pl.split > 0.5 ? SPLIT_BEND * Math.sin(PI * (pl.split - 0.5) * 2) : 0;
+    thighN = sp.thigh + bend * 0.5; kneeN = sp.knee + bend; thighF = thighN - 0.1; kneeF = kneeN; lean = sp.lean;
   } else {
     thighN = leg.thigh; kneeN = leg.knee; thighF = leg.thigh - 0.1; kneeF = leg.knee; lean = leg.lean;
   }
+  // 構えたまま小さく動く（横歩き・後ろ歩き）時は、腕を構えのまま
+  if (!arms && pl.stance && pl.speed < 3) arms = STANCE_POSES[pl.stance].arms as [number, number];
 
   const [armN, armF] = arms ?? [PI * 0.15, PI * 0.15];
   const [elbowN, elbowF] = elbowAngles(pl);
@@ -172,6 +200,7 @@ export function elbowAngles(pl: PlayerFrame): [number, number] {
     case 'serve': return t < 0.5 ? [0.3, 0.2] : [0.15, 0.3];
     case 'receive': case 'dig': case 'cover': case 'dive': return [0.04, 0.04];
   }
+  if (pl.stance && pl.speed < 3 && pl.jumpPhase === 'none') { const e = STANCE_POSES[pl.stance].elbows; return [e, e]; }
   if (pl.jumpPhase === 'prep') return [0.15, 0.15];
   if (pl.jumpPhase === 'air') return [0.5, 0.5];
   if (pl.speed > 0.5) {
