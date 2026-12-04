@@ -195,7 +195,12 @@ export type RallyEvent =
   | { type: 'jump'; t: number; playerId: string; dur: number; height: number; oneFoot?: boolean }
   | { type: 'action'; t: number; playerId: string; team: TeamId; action: ActionType; pos: Vec3; info?: ActionInfo }
   | { type: 'land'; t: number; pos: Vec3; inCourt: boolean }
-  | { type: 'point'; t: number; winner: TeamId; reason: PointReason; playerId?: string };
+  | { type: 'point'; t: number; winner: TeamId; reason: PointReason; playerId?: string }
+  /** 体勢：着地した・崩れて受けた・倒れた。until（立ち直る時刻）までは次の動きをしない */
+  | { type: 'posture'; t: number; playerId: string; kind: PostureKind; until: number };
+
+/** 体勢を崩す出来事：land＝跳んで着地、lunge＝一歩踏み込んで崩れて受けた、dive＝飛び込んで倒れた */
+export type PostureKind = 'land' | 'lunge' | 'dive';
 
 export interface ActionInfo {
   /** レシーブ・ディグの質（位置のずれ m と 回転・勢い 0〜1） */

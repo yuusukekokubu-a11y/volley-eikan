@@ -12,14 +12,14 @@ import {
   sideSpeed, standingReachCm, type AbilityKey,
 } from './ability';
 import {
-  APPROACH, ATTACK, BLOCK, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
+  APPROACH, ATTACK, BLOCK, RECOVER, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
   MAX_CONTACTS, CHASE, PASS, RECEIVE_FORMATION, SERVE, SERVE_RUN, SET, SET_TARGET, SERVE_CHOICE, STYLE, TACTIC_FIT, TIMING, TRAIT_EXTRA, BACK_ATTACK, DUMP, REBOUND, BROAD, DEFENSE_RETURN, LIBERO, DIG,
 } from './constants';
 import { Rng } from './rng';
-import { canDo, hasTrait, styleOf, traitDelta, traitExtra, type Scene } from './traits';
+import { canDo, hasTrait, recoverFactor, styleOf, traitDelta, traitExtra, type Scene } from './traits';
 import type {
   ActionInfo, ActionType, BallKind, BallSegment, Player, PlayerPlacement, PointReason, RallyEvent,
-  RallyInput, RallyRecord, Role, ServeType, SetType, TeamId, Vec2, Vec3,
+  PostureKind, RallyInput, RallyRecord, Role, ServeType, SetType, TeamId, Vec2, Vec3,
 } from './types';
 
 interface Local { u: number; v: number }
@@ -154,7 +154,8 @@ class RallySim {
   private pos = new Map<string, Local>();
   /** 判定に使う「移動の途中の位置」を求めるための、最後の移動（判定上の位置で） */
   private track = new Map<string, { from: Local; to: Local; t0: number; dur: number }>();
-  private busyUntil = new Map<string, number>();
+  /** 体勢を立て直して、次に動き出せる時刻（選手ごと） */
+  private readyAt = new Map<string, number>();
   private events: RallyEvent[] = [];
   private ball: BallSegment[] = [];
   private ballPos: Vec3 = { x: 0, y: 0, z: 0 };
@@ -187,8 +188,8 @@ class RallySim {
       else step = this.attack(step.sb);
     }
     const r = this.result!;
-    // ラリーが終わった後に始まる予定だった移動は記録しない
-    this.events = this.events.filter(e => !(e.type === 'move' && e.t > r.t));
+    // ラリーが終わった後に始まる予定だった移動と、その後の体勢（着地など）は記録しない
+    this.events = this.events.filter(e => !((e.type === 'move' || e.type === 'posture') && e.t > r.t - 1e-9));
     this.events.sort((a, b) => a.t - b.t);
     const speedOf = new Map([...this.court.A, ...this.court.B].map(c => [c.p.id, this.eff(c, 'speed')]));
     this.events = capMoveSpeeds(this.events, this.placements, id => speedOf.get(id) ?? 50);
@@ -333,10 +334,59 @@ class RallySim {
     return free + readTime(this.skill(c, ['dig']));
   }
 
-  /** ボールが来るまでに使える時間（跳んだ後の着地と立て直しを差し引く） */
+  /** 体勢を立て直して動き出せる時刻 */
+  private ready(c: CourtPlayer): number {
+    return this.readyAt.get(c.p.id) ?? -Infinity;
+  }
+
+  /** 立ち直るまでの時間（選手ごとの倍率をかける。特能などの入り口は traits.ts の recoverFactor） */
+  private recoverTime(c: CourtPlayer, kind: PostureKind): number {
+    return RECOVER[kind] * recoverFactor(c.p, kind);
+  }
+
+  /**
+   * 体勢を崩す（t は着地・触った時刻）。立ち直る時刻まで次の動きをしない。記録にも残す。
+   * from（跳んだ時刻。省くと t）から立ち直るまでの間に、すでに決まっていた移動は直す（clipMoves）
+   */
+  private posture(c: CourtPlayer, kind: PostureKind, t: number, from = t) {
+    const until = t + this.recoverTime(c, kind);
+    this.readyAt.set(c.p.id, Math.max(this.ready(c), until));
+    this.events.push({ type: 'posture', t: round(t), playerId: c.p.id, kind, until: round(until) });
+    this.clipMoves(c, from, until);
+  }
+
+  /**
+   * 体勢を崩している間（t0〜t1）に重なる、すでに決まっていた移動を直す：
+   * 途中から崩れる移動は t0 で止め（その時にいた所まで）、その間に始まる予定の移動は立ち直ってから始める
+   */
+  private clipMoves(c: CourtPlayer, t0: number, t1: number) {
+    const id = c.p.id;
+    const moves = this.events.filter((e): e is Extract<RallyEvent, { type: 'move' }> => e.type === 'move' && e.playerId === id).sort((a, b) => a.t - b.t);
+    const place = this.placements.find(q => q.playerId === id)!.pos;
+    let prev: Vec2 = place;
+    for (const m of moves) {
+      const from = prev;
+      prev = m.to;
+      if (m.t < t0 - 1e-6 && m.t + m.dur > t0 + 0.005) {
+        const k = (t0 - m.t) / m.dur;
+        m.to = { x: round(from.x + (m.to.x - from.x) * k), y: round(from.y + (m.to.y - from.y) * k) };
+        m.dur = round(t0 - m.t);
+        prev = m.to;
+      } else if (m.t >= t0 - 1e-6 && m.t < t1 - 1e-6) m.t = round(t1);
+    }
+    // 判定上の位置も合わせる
+    const tr = this.track.get(id);
+    if (!tr) return;
+    if (tr.t0 < t0 && tr.t0 + tr.dur > t0) {
+      const at = this.posAt(c, t0);
+      this.track.set(id, { from: tr.from, to: at, t0: tr.t0, dur: t0 - tr.t0 });
+      this.pos.set(id, at);
+    } else if (tr.t0 >= t0 && tr.t0 < t1) this.track.set(id, { ...tr, t0: t1 });
+  }
+
+  /** ボールが来るまでに使える時間（崩れた体勢を立て直す時間を差し引く） */
   private timeToReact(c: CourtPlayer, tArrive: number, flight: number): number {
-    const free = (this.busyUntil.get(c.p.id) ?? -Infinity) + BODY.landingRecovery;
-    return tArrive - Math.max(tArrive - flight, free);
+    return tArrive - Math.max(tArrive - flight, this.ready(c));
   }
 
   // ============================================================
@@ -359,21 +409,23 @@ class RallySim {
    *          計算で使う位置（届くかどうかなどの判定）は to のまま
    */
   private moveTo(c: CourtPlayer, to: Local, t: number,
-    opts: { arriveBy?: number; dur?: number; asap?: boolean; stand?: Local } = {}) {
+    opts: { arriveBy?: number; dur?: number; asap?: boolean; stand?: Local; air?: boolean } = {}) {
     const from = this.pos.get(c.p.id)!;
     const d = dist(from, to);
     if (d < 0.05 && !opts.stand) return;
     const natural = runTime(d, this.eff(c, 'speed'));
     let dur = opts.dur ?? Math.max(0.15, natural);
-    let start = t;
+    // 体勢を立て直すまでは動き出せない（air：跳んだまま空中で流れる動き。ブロード）
+    const ready = opts.air ? -Infinity : this.ready(c);
+    let start = Math.max(t, ready);
     if (opts.asap) {
       if (opts.arriveBy !== undefined) {
-        start = Math.min(start, opts.arriveBy - 0.12);
-        if (start + dur > opts.arriveBy) dur = opts.arriveBy - start;
+        start = Math.max(Math.min(start, opts.arriveBy - 0.12), ready);
+        if (start + dur > opts.arriveBy) dur = Math.max(0.12, opts.arriveBy - start);
       }
     } else if (opts.arriveBy !== undefined) {
-      start = Math.min(Math.max(t, opts.arriveBy - natural), opts.arriveBy - 0.12);
-      dur = opts.arriveBy - start;
+      start = Math.max(Math.min(Math.max(t, opts.arriveBy - natural), opts.arriveBy - 0.12), ready);
+      dur = Math.max(0.12, opts.arriveBy - start);
     }
     const shown = opts.stand ?? to;
     // 新しく決まった移動は、それより後に始まる予定だった移動を取り消す（記録の上での予定の上書き）
@@ -437,7 +489,8 @@ class RallySim {
 
   private jump(c: CourtPlayer, t: number, dur: number, heightM: number, oneFoot = false) {
     this.events.push({ type: 'jump', t: round(t), playerId: c.p.id, dur: round(dur), height: round(heightM), ...(oneFoot ? { oneFoot: true } : {}) });
-    this.busyUntil.set(c.p.id, t + dur);
+    this.readyAt.set(c.p.id, Math.max(this.ready(c), t + dur));
+    this.posture(c, 'land', t + dur, t);
     this.load[c.p.id] += LOAD.jump;
   }
 
@@ -512,9 +565,9 @@ class RallySim {
     return slot === 'left' ? LANE_V.left : slot === 'right' ? LANE_V.right : LANE_V.timeDiff;
   }
 
-  /** 跳んでいる選手は、着地して立て直してから動き出す */
+  /** 体勢を崩した選手（跳んでいる・倒れた・崩れて受けた）は、立て直してから動き出す */
   private freeAt(c: CourtPlayer, t: number): number {
-    return Math.max(t, (this.busyUntil.get(c.p.id) ?? -Infinity) + BODY.landingRecovery);
+    return Math.max(t, this.ready(c));
   }
 
   /** 相手の攻撃に備える守備の基本隊形。react なら各自が読む時間の後に動き出す */
@@ -840,6 +893,8 @@ class RallySim {
     const c = best.c;
     // 飛び込むのは、走って一歩踏み出して手を伸ばしても届かない時だけ
     const dive = best.d > best.reach - BODY.lunge + BODY.stepReach;
+    // 走って届かず、一歩踏み込んで手を伸ばして届いた：崩れて受ける
+    const lunge = !dive && best.d > best.reach - BODY.lunge;
     const isServe = inc.kind === 'serve';
     const sc: Scene[] = isServe ? ['serveReceive'] : inc.kind === 'freeball' || inc.kind === 'overpass' ? ['freeball'] : ['dig'];
     if (isServe && inc.shake > 0) sc.push('receiveFloat');
@@ -874,6 +929,8 @@ class RallySim {
     this.ballTo(this.world(team, inc.land, z), inc.tArrive, inc.ballKind, inc.apex);
     this.touches++;
     if (!isServe) this.load[c.p.id] += LOAD.dig;
+    // 体勢：飛び込めば倒れ、踏み込んで届けば崩れる。立ち直るまで次の動きをしない
+    if (dive || lunge) this.posture(c, dive ? 'dive' : 'lunge', inc.tArrive);
 
     if (p < PASS.failBelow) {
       this.act(c, inc.tArrive, isServe ? 'receive' : 'dig', inc.land, z, { offset: 99, spin: 1 });
@@ -952,6 +1009,7 @@ class RallySim {
     this.moveTo(c, land, Math.max(tHit + CHASE.react, this.freeAt(c, tHit)), { arriveBy: tC, asap: true });
     this.ballTo(this.world(team, land, CHASE.contactZ), tC, 'deflect', apexZ);
     this.act(c, tC, 'dig', land, CHASE.contactZ, { offset: 99, spin: 0.5, chase: true });
+    this.posture(c, 'dive', tC);
     this.touches++;
     this.load[c.p.id] += LOAD.dig;
     const pConnect = clamp(CHASE.connectBase + (this.skill(c, ['dig']) - 50) * CHASE.connectPerTech, CHASE.connectMin, CHASE.connectMax);
@@ -1089,9 +1147,16 @@ class RallySim {
     const judge = this.skill(tosser, ['set', 'setChoice']) / 100;
     // 空いている所を突く判断：普通のセッターはチームの方針どおりに上げ、うまいセッター（配球眼など）ほど対策の穴を突く
     const exploit = SET.choiceK * clamp((this.skill(tosser, ['set', 'setChoice']) - SET.choicePivot) / SET.choiceSpan, 0, 1);
-    const choice = this.rng.weighted(options.map(o => {
+    const planOf = (o: { c: CourtPlayer; type: SetType; lane: number }) => {
       const fl = TIMING.setFlight[o.type] + (useSetter ? 0 : TIMING.secondarySetExtra);
-      const pl = this.approachPlan(o.c, o.type, o.lane, bu.t, bu.t + fl, o.c.p.id === bu.firstToucher ? bu.tPass + 0.1 : -Infinity);
+      return this.approachPlan(o.c, o.type, o.lane, bu.t, bu.t + fl, o.c.p.id === bu.firstToucher ? bu.tPass + 0.1 : -Infinity);
+    };
+    // 体勢を立て直していて助走が間に合う選手にだけ上げる。誰も間に合わなければ、立っている選手への高いトス
+    let usable = options.filter(o => planOf(o).late <= SET.maxLate);
+    if (!usable.length) usable = options.filter(o => o.type === 'high' && this.ready(o.c) <= bu.t);
+    if (!usable.length) usable = options;
+    const choice = this.rng.weighted(usable.map(o => {
+      const pl = planOf(o);
       const unready = (1 - pl.q) + pl.late * 3;
       return {
         item: o,
@@ -1359,7 +1424,7 @@ class RallySim {
     // ブロード：空中で横に流れて、打つ点の下へ
     if (sb.setType === 'broad') {
       const to = { u: sb.hit.u + 0.1, v: sb.hit.v };
-      this.moveTo(a, to, sb.tTake, { dur: TIMING.jumpTotal * BROAD.driftDurRatio, stand: this.hitStand(a, to) });
+      this.moveTo(a, to, sb.tTake, { dur: TIMING.jumpTotal * BROAD.driftDurRatio, stand: this.hitStand(a, to), air: true });
     }
     const tBlock = sb.tHit + 0.04;
     for (const b of blockers) {
@@ -1528,11 +1593,13 @@ class RallySim {
     this.load[setter.p.id] += LOAD.set;
     // 相手の前衛がセッターの正面にいれば、ブロックで止められることがある（読み＝ブロック能力）
     const laneDef = -bu.at.v;
-    const front = this.court[opp].filter(c => c.front && c.role !== 'L' && Math.abs(this.posAt(c, bu.t).v - laneDef) <= DUMP.blockRange);
+    const front = this.court[opp].filter(c => c.front && c.role !== 'L' && Math.abs(this.posAt(c, bu.t).v - laneDef) <= DUMP.blockRange
+      && this.ready(c) <= bu.t - 0.45);
     const blocker = front.sort((x, y) => this.blockSkill(y, ['blockRead']) - this.blockSkill(x, ['blockRead']))[0];
     if (blocker && this.rng.chance(DUMP.blockChance * this.blockSkill(blocker, ['blockRead']) / 50)) {
       const spot: Local = { u: 0.3, v: laneDef };
-      this.moveTo(blocker, spot, bu.t - 0.4, { dur: 0.25 });
+      // 横の移動は踏み切りまでに済ませる
+      this.moveTo(blocker, spot, bu.t - 0.45, { dur: 0.25 });
       const reach = this.blockCm(blocker) / 100;
       this.jump(blocker, bu.t - TIMING.blockRise + 0.1, TIMING.blockTotal, Math.max(0.1, reach - standingReachCm(blocker.p.height) / 100));
       this.act(blocker, bu.t + 0.1, 'block', { u: RECORD.blockHandsU, v: spot.v }, reach);
@@ -1600,8 +1667,13 @@ class RallySim {
       const bsk = bs ? STYLE.blocking[bs] : { bite: 1, quickReact: 0, sideReact: 0 };
       const bite = clamp((BLOCK.timeDiffBite + (50 - read) * BLOCK.biteReadSlope + fake) * bsk.bite, 0.05, 0.9);
       if (sb.setType === 'timeDiff' && c.role === 'MB' && this.rng.chance(bite)) {
-        this.moveTo(c, { u: 0.3, v: clamp(-LANE_V.quick, -4, 4) }, sb.tSet, { dur: 0.2 });
-        this.jump(c, tQuick - TIMING.blockRise, TIMING.blockTotal, (this.blockCm(c) - standingReachCm(c.p.height)) / 100);
+        // 速攻のフェイクに跳ばされる：横の移動は踏み切りまでに済ませ、届いた所で跳ぶ。倒れていれば跳べない
+        const tJump = tQuick - TIMING.blockRise;
+        const t0 = Math.max(sb.tSet, this.ready(c));
+        if (t0 >= tJump) return;
+        const k = Math.min(1, (tJump - t0) / 0.2);
+        this.moveTo(c, { u: 0.3, v: p.v + (clamp(-LANE_V.quick, -4, 4) - p.v) * k }, t0, { dur: Math.min(0.2, tJump - t0) });
+        this.jump(c, tJump, TIMING.blockTotal, (this.blockCm(c) - standingReachCm(c.p.height)) / 100);
         this.act(c, tQuick, 'block', { u: RECORD.blockHandsU, v: this.pos.get(c.p.id)!.v }, this.blockCm(c) / 100);
         return;
       }
@@ -1611,22 +1683,30 @@ class RallySim {
       // バンチ：中央を見ているので、中央の攻撃への反応が早い
       const bunched = quick && this.input.teams[def].tactics.block === 'bunch' ? BLOCK_BASE_V.bunch.quickReact : 0;
       const react = Math.max(0.05, readReaction(read) + (quick ? bsk.quickReact : bsk.sideReact) + dedicated + bunched);
+      // 動き出し：トスを読んだ後。体勢を崩していれば立て直してから
+      const tStart = Math.max(sb.tSet + react, this.ready(c));
       // 読み→横移動→踏み切り（跳び上がるまでの時間）が、トスが上がってから打つまでに収まるか
-      const tNeed = react + Math.abs(spot.v - p.v) / sideSpeed(sp) + TIMING.blockRise;
+      const tNeed = (tStart - sb.tSet) + Math.abs(spot.v - p.v) / sideSpeed(sp) + TIMING.blockRise;
       const late = tNeed - tAvail;
       // 1人目は遅れても跳ぶ（lateLimit まで）。2人目・3人目は、間に合わないなら跳ばずに守備に残る
       if (late > (res.length === 0 ? BLOCK.lateLimit : BLOCK.commitLate)) return;
+      // 横の移動は踏み切りまでに済ませる。間に合わない分は、届いた所で跳ぶ（ずれた分＝遅れた分だけ効きが下がる）
+      const tJump = sb.tHit - TIMING.blockRise;
+      if (tStart >= tJump) return;
+      const full = Math.abs(spot.v - p.v) / sideSpeed(sp);
+      const moveDur = Math.min(full, tJump - tStart);
+      if (moveDur < full) spot.v = p.v + (spot.v - p.v) * (moveDur / full);
       const timing = late <= 0 ? 1 : 1 - (late / BLOCK.lateLimit) * BLOCK.latePenalty;
-      this.moveTo(c, spot, sb.tSet + react, {
-        arriveBy: sb.tSet + Math.max(tNeed - TIMING.blockRise, 0.15), asap: true, dur: Math.abs(spot.v - p.v) / sideSpeed(sp),
-      });
+      if (moveDur >= 0.12) this.moveTo(c, spot, tStart, { dur: moveDur });
+      else if (tJump - 0.12 >= this.ready(c)) this.moveTo(c, spot, tJump - 0.12, { dur: 0.12 });  // 小さな位置合わせ
+      else spot.v = p.v;
       // コース読み：相手アタッカーにコースの好みがあれば、そちらに寄って跳ぶ
       const pref = hasTrait(c.p, 'courseRead') ? styleOf(sb.attacker.p, 'course') : undefined;
       res.push({ cp: c, sc, spot, timing, reachCm: this.blockCm(c) - (1 - timing) * 20, readCourse: pref });
     });
     // ブロックに跳ばない前衛は下がってフェイントや強打に備える
     for (const c of front) {
-      if (res.some(b => b.cp === c) || (this.busyUntil.get(c.p.id) ?? 0) > sb.tSet) continue;
+      if (res.some(b => b.cp === c) || this.ready(c) > sb.tSet) continue;
       const p = this.pos.get(c.p.id)!;
       this.moveTo(c, { u: DEFENSE_POS.offBlockerU, v: clamp(p.v * 0.9, -3.8, 3.8) }, sb.tSet);
     }
@@ -1714,18 +1794,22 @@ class RallySim {
     const land: Local = { u: this.rng.range(0.3, 2.2), v: clamp(sb.hit.v + this.rng.range(-1.5, 1.5), -4.3, 4.3) };
     const tLand = tBlock + TIMING.blockReboundFlight;
     // 攻撃側のフォロー
-    const cands = this.court[team].filter(c => (this.busyUntil.get(c.p.id) ?? 0) <= tLand - 0.05);
+    // 体勢を立て直してから落下点まで間に合う選手だけ
+    const coverStart = (c: CourtPlayer) => this.freeAt(c, tBlock + readTime(this.skill(c, ['dig'])));
+    const cands = this.court[team].filter(c => coverStart(c) < tLand - 0.05);
     const cover = cands
-      .map(c => ({ c, m: this.reachDist(c, TIMING.blockReboundFlight + 0.1) - dist(this.posAt(c, tBlock), land) }))
+      .map(c => ({ c, m: this.reachDist(c, Math.min(TIMING.blockReboundFlight + 0.1, tLand - coverStart(c))) - dist(this.posAt(c, tBlock), land) }))
       .sort((x, y) => y.m - x.m)[0];
     // フォローの上手さはテクニック（場面 cover）。50で基本の確率
     const chance = cover ? clamp(BLOCK.coverChance * this.skill(cover.c, ['cover']) / 50, 0, 0.6) : 0;
     if (cover && cover.m >= 0 && this.rng.chance(chance)) {
       const c = cover.c;
       const stand = this.standFor(team, land, this.ballPos, RECORD.diveStandOffset);
-      this.moveTo(c, land, tBlock + readTime(this.skill(c, ['dig'])), { arriveBy: tLand, asap: true, stand });
+      this.moveTo(c, land, coverStart(c), { arriveBy: tLand, asap: true, stand });
       this.ballTo(this.world(team, land, 0.4), tLand, 'blockRebound');
       this.act(c, tLand, 'cover', land, 0.4);
+      // 床すれすれのボールを踏み込んで拾うので、体勢が崩れる
+      this.posture(c, 'lunge', tLand);
       this.touches++;
       this.load[c.p.id] += LOAD.dig;
       const offset = this.rng.range(1.8, 3.8);

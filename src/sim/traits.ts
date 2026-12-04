@@ -12,7 +12,7 @@
 
 import type { AbilityKey } from './ability';
 import { TRAIT_EXTRA } from './constants';
-import type { Player, Role } from './types';
+import type { Player, PostureKind, Role } from './types';
 
 /** 上下する値は固定の5段階（赤は同じ段階のマイナス） */
 export const TRAIT_STAGES = [1, 3, 5, 10, 15] as const;
@@ -416,4 +416,12 @@ export function traitExtra(p: Player): { fatigueMul: number; attackMissSide?: 'o
     if (d.extra.attackMissSide) attackMissSide = d.extra.attackMissSide;
   }
   return { fatigueMul, attackMissSide };
+}
+
+/**
+ * 体勢を立て直す時間の倍率（1より小さいと早く立ち直る）。
+ * 「立て直しが早い」などの特能を入れる時の入り口。今はどの特能も効かせていないので、いつも1
+ */
+export function recoverFactor(_p: Player, _kind: PostureKind): number {
+  return 1;
 }

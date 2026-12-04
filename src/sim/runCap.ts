@@ -158,9 +158,9 @@ export function capMoveSpeeds(events: RallyEvent[], placements: PlayerPlacement[
       // 走れる所まで走り、残りを最後の一歩（飛び込み）で詰める。飛び込みが速すぎる時は、飛び込みを早めに始める
       const vm = vmax / BODY.speedSlack;
       let ts = end - BODY.lungeTime;
-      // 早めても、その前の動作（触る・跳んで着地する）より前にはしない
-      const busy = Math.max(0, ...events.filter(x => (x.type === 'action' || x.type === 'jump') && x.playerId === id && x.t <= e.t + 1e-6)
-        .map(x => x.t + (x.type === 'jump' ? x.dur : 0)));
+      // 早めても、その前の動作（触る・跳んで着地する）と、崩れた体勢を立て直す時刻より前にはしない
+      const busy = Math.max(0, ...events.filter(x => (x.type === 'action' || x.type === 'jump' || x.type === 'posture') && x.playerId === id && x.t <= e.t + 1e-6)
+        .map(x => (x.type === 'jump' ? x.t + x.dur : x.type === 'posture' ? x.until : x.t)));
       const lowest = Math.min(e.t, Math.max(prev.t + 0.05, e.t - BODY.lungeEarly, busy, 0));
       const ok = (t0: number) => t0 >= e.t + 0.1
         ? reachFrom(v0, vm, t0 - e.t) + BODY.lungeSpeed * (end - t0) >= d

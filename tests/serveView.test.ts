@@ -73,10 +73,12 @@ describe('ブロックの見せ方', () => {
         const mates = blocks.filter(m => m !== b && m.type === 'action' && m.team === b.team && Math.abs(m.t - b.t) < 0.05);
         if (mates.length) {
           multi++;
-          const near = Math.min(...mates.map(m => Math.abs((m as typeof b).pos.y - b.pos.y)));
-          // 内側の手は、隣との間の真ん中近くまで寄る（離れすぎていなければ）
-          if (near < 2 * (BLOCK_VIEW.spreadMax + BLOCK_VIEW.meet / 2)) {
-            const reachY = Math.max(...hp!.map(h => Math.abs(h.y - b.pos.y)));
+          const nm = mates.reduce((x, y) => (Math.abs((y as typeof b).pos.y - b.pos.y) < Math.abs((x as typeof b).pos.y - b.pos.y) ? y : x)) as typeof b;
+          const near = Math.abs(nm.pos.y - b.pos.y);
+          // 内側の手（一番近い隣の側の手）は、隣との間の真ん中近くまで寄る（離れすぎていなければ）
+          if (near > 0.01 && near < 2 * (BLOCK_VIEW.spreadMax + BLOCK_VIEW.meet / 2)) {
+            const dir = Math.sign(nm.pos.y - b.pos.y);
+            const reachY = Math.max(...hp!.filter(h => Math.sign(h.y - b.pos.y) === dir).map(h => Math.abs(h.y - b.pos.y)));
             expect(reachY).toBeCloseTo(Math.max(BLOCK_VIEW.spread, near / 2 - BLOCK_VIEW.meet / 2), 5);
           }
         }
