@@ -124,6 +124,7 @@ export function spikeForm(pose: 'spike' | 'tip', t: number): [number, number, nu
  *   release：触った後の時間のうち、組んだ手をほどき始める割合
  *   arm：触る直前の腕の角度（両腕をそろえて前の低い所へ）
  *   push：膝で押し出した後の形（腕はボールを送る方へ少し上がる）。lead：触る前から伸び始める割合（触るまでの時間に対して）
+ *   lift：アンダーハンドのトス（リベロ）。膝を伸ばしきり、腕を上げる先まで運ぶ（押し出すより高く柔らかく）
  *   absorb：強いボールのディグ。触った後に腕を体の方へ引き、上体を起こし、膝をさらに沈めて勢いを吸う
  *   roll：横に来たボールへ、ボールの側の肩を下げる量（横のずれ1mあたり、上限）
  */
@@ -132,6 +133,7 @@ export const BUMP_FORM = {
   release: 0.55,
   arm: PI * 0.27,
   push: { arm: PI * 0.42, thigh: 0.45, knee: 0.75, lean: 0.3, lead: 0.2 },
+  lift: { arm: PI * 0.6, thigh: 0.2, knee: 0.3, lean: 0.12, lead: 0.3 },
   absorb: { arm: PI * 0.2, elbow: 1.0, lean: 0.02, sink: 0.35 },
   roll: { perM: 0.45, max: 0.3 },
 };
@@ -140,7 +142,7 @@ export const BUMP_FORM = {
  * レシーブ・ディグの形：腕の角度、肘、脚（太もも・膝・前傾）、手を組む具合。
  * t：動作の進み具合、hit：触る瞬間の進み具合
  */
-export function bumpForm(kind: 'push' | 'absorb', t: number, hit: number): { arm: number; elbow: number; thigh: number; knee: number; lean: number; clasp: number } {
+export function bumpForm(kind: 'push' | 'absorb' | 'lift', t: number, hit: number): { arm: number; elbow: number; thigh: number; knee: number; lean: number; clasp: number } {
   const F = BUMP_FORM, r = LEG_POSES.receive;
   const h = Math.min(0.95, Math.max(0.05, hit));
   const pre = Math.min(1, t / h), post = t < h ? 0 : (t - h) / (1 - h);
@@ -148,10 +150,10 @@ export function bumpForm(kind: 'push' | 'absorb', t: number, hit: number): { arm
   // 触るまで：深く腰を落としたまま、両腕をそろえて前へ出す
   let arm = mix(PI * 0.2, F.arm, smooth(pre / F.clasp[1]));
   let elbow = 0.04, thigh = r.thigh, knee = r.knee, lean = r.lean;
-  if (kind === 'push') {
-    // 触る少し前から膝を伸ばし始め、触った後に押し出しきる
-    const e = t < h ? 0.3 * smooth((pre - (1 - F.push.lead)) / F.push.lead) : 0.3 + 0.7 * smooth(post / 0.6);
-    const P = F.push;
+  if (kind === 'push' || kind === 'lift') {
+    // 触る少し前から膝を伸ばし始め、触った後に押し出しきる（アンダーハンドのトスは高く運ぶ）
+    const P = kind === 'lift' ? F.lift : F.push;
+    const e = t < h ? 0.3 * smooth((pre - (1 - P.lead)) / P.lead) : 0.3 + 0.7 * smooth(post / 0.6);
     thigh = mix(r.thigh, P.thigh, e); knee = mix(r.knee, P.knee, e); lean = mix(r.lean, P.lean, e);
     if (t >= h) arm = mix(F.arm, P.arm, smooth(post / 0.5));
   } else if (t >= h) {
@@ -178,6 +180,40 @@ export function diveDown(t: number, len: number): number {
   return t < up0 ? 1 : 1 - smooth((t - up0) / Math.max(0.05, len - up0));
 }
 
+/**
+ * オーバーハンドのトス：額の前で両手を構え、触ると膝と腕を同時に伸ばして押し出す
+ *   ready：構え（腕の角度・肘の曲げ。額の前で肘を曲げる）、release：押し出した後（腕を伸ばす）
+ *   back：バックトス（腕を頭の上の後ろへ伸ばし、上体を反らす arch）
+ *   bend：構えで膝を曲げた形、lead：触る前から伸び始める割合（触るまでの時間に対して）、push：触った後に伸びきるまでの割合
+ */
+export const SET_FORM = {
+  ready: { arm: PI * 0.8, elbow: 1.5 },
+  release: { arm: PI * 0.95, elbow: 0.12 },
+  back: { arm: PI * 1.1, arch: 0.3 },
+  bend: { thigh: 0.55, knee: 1.0, lean: 0.12 },
+  lead: 0.25, push: 0.45,
+};
+
+/** トスの形：腕の角度・肘・脚（太もも・膝・前傾）。t：動作の進み具合、hit：触る瞬間の進み具合 */
+export function setForm(t: number, hit: number, back: boolean): { arm: number; elbow: number; thigh: number; knee: number; lean: number } {
+  const F = SET_FORM, st = JUMP_FORM.stretch;
+  const h = Math.min(0.95, Math.max(0.05, hit));
+  const pre = Math.min(1, t / h), post = t < h ? 0 : (t - h) / (1 - h);
+  // 構える：手を額の前へ上げ、膝を曲げる
+  const up = smooth(pre / 0.6);
+  // 伸ばす：触る少し前から膝を伸ばし始め、触った後に腕と一緒に伸びきる
+  const ext = t < h ? 0.3 * smooth((pre - (1 - F.lead)) / F.lead) : 0.3 + 0.7 * smooth(post / F.push);
+  const armOut = t < h ? 0 : smooth(post / F.push);
+  const relArm = back ? F.back.arm : F.release.arm;
+  return {
+    arm: mix(mix(PI * 0.2, F.ready.arm, up), relArm, armOut),
+    elbow: mix(mix(0.4, F.ready.elbow, up), F.release.elbow, armOut),
+    thigh: mix(mix(LEG_POSES.ready.thigh, F.bend.thigh, up), st.thigh, ext),
+    knee: mix(mix(LEG_POSES.ready.knee, F.bend.knee, up), st.knee, ext),
+    lean: mix(mix(LEG_POSES.ready.lean, F.bend.lean, up), back ? -F.back.arch : 0, ext),
+  };
+}
+
 /** 片足踏み切りで引き上げる脚の形 */
 const ONE_FOOT_KNEE = { thigh: 1.45, knee: 1.75 };
 /** 踏み切り前に腕を後ろへ引いた角度 */
@@ -201,8 +237,10 @@ export function armAngles(pl: PlayerFrame): [number, number] | undefined {
       return [PI * 0.2, PI * (0.5 + 0.45 * smooth(t / 0.5))];
     case 'block':
       return [PI * 0.97, PI * 0.97];
-    case 'set':
-      return [PI * 0.85, PI * 0.85];
+    case 'set': {
+      const a = setForm(t, pl.poseHit ?? 0.6, !!pl.setBack).arm;
+      return [a, a];
+    }
     case 'dump':
       // ツーアタック：トスの構えから、手前の手だけを伸ばして押し込む
       return t < 0.5 ? [PI * 0.85, PI * 0.85] : [PI * 0.95, PI * 0.6];
@@ -287,6 +325,10 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
       kneeF = mix(kneeF, ONE_FOOT_KNEE.knee, up);
       if (pl.jumpPhase === 'air') { thighN = mix(LEG_POSES.airStraight.thigh, 0.3, pl.jumpT); kneeN = LEG_POSES.airStraight.knee; }
     }
+  } else if (pl.pose === 'set' && pl.speed < 1.5) {
+    // トス：膝を曲げて構え、触ると膝を伸ばして押し出す
+    leg = setForm(pl.poseT, pl.poseHit ?? 0.6, !!pl.setBack);
+    thighN = leg.thigh; kneeN = leg.knee; thighF = leg.thigh - 0.1; kneeF = leg.knee; lean = leg.lean;
   } else if (pl.pose === 'receive' || pl.pose === 'dig' || pl.pose === 'cover') {
     leg = pl.bump ? bumpForm(pl.bump, pl.poseT, pl.poseHit ?? 0.6) : LEG_POSES.receive;
     thighN = leg.thigh; kneeN = leg.knee; thighF = leg.thigh - 0.15; kneeF = leg.knee; lean = leg.lean;
@@ -341,7 +383,7 @@ export function elbowAngles(pl: PlayerFrame): [number, number] {
     case 'spike': case 'tip': { const f = spikeForm(pl.pose, t); return [f[2], f[3]]; }
     case 'toss': return [0.4, 0.15];
     case 'block': return [0.06, 0.06];
-    case 'set': return [1.35, 1.35];                           // 額の上で肘を曲げて受ける
+    case 'set': { const e = setForm(t, pl.poseHit ?? 0.6, !!pl.setBack).elbow; return [e, e]; }  // 額の前で肘を曲げて受け、伸ばして押し出す
     case 'dump': return t < 0.5 ? [1.35, 1.35] : [0.3, 0.8];
     case 'serve': return t < 0.5 ? [0.3, 0.2] : [0.15, 0.3];
     case 'receive': case 'dig': case 'cover': {

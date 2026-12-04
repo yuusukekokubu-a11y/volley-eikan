@@ -83,12 +83,14 @@ export interface PlayerFrame {
   faceTo?: Vec2;
   /** ブロックの着地の直後：ボールの方へ素早く振り向く */
   quickTurn?: boolean;
+  /** バックトス（向いている方の後ろへ上げる） */
+  setBack?: boolean;
   /** 飛び込み：触ってからの時間 t（秒、触る前は負）と、起き上がり終えるまでの時間 len（秒） */
   fall?: { t: number; len: number };
   /** 動作のポーズの中で、ボールに触る瞬間の進み具合（0〜1） */
   poseHit?: number;
-  /** レシーブ・ディグの受け方：push＝膝で押し出す、absorb＝腕を引いて強いボールの勢いを吸う */
-  bump?: 'push' | 'absorb';
+  /** レシーブ・ディグの受け方：push＝膝で押し出す、absorb＝腕を引いて強いボールの勢いを吸う、lift＝アンダーハンドのトス（高く柔らかく運ぶ） */
+  bump?: 'push' | 'absorb' | 'lift';
   /** 構え：receive＝サーブレシーブ、defend＝相手の攻撃を待つ守備、net＝ネット前でブロックに備える */
   stance?: Stance;
   /** スプリットステップ（相手が打つ瞬間に合わせた小さな跳び）の進み具合 0〜1 */
@@ -114,6 +116,8 @@ const CONTACT_HOLD = 0.06;
 const CONTACT_OUT = 0.22;
 /** レシーブ・ディグ：飛んでくるボールがこの速さ（m/s）より速いディグは、腕を引いて勢いを吸う（サーブレシーブはいつも膝で押し出す） */
 export const BUMP_VIEW = { hardSpeed: 13 };
+/** オーバーハンドのトス：上げる先が、レフト側を向いた体の後ろへこれ（m）より回り込む時はバックトス */
+export const SET_VIEW = { backFrom: 0.3 };
 
 export interface Frame {
   t: number;
@@ -348,6 +352,7 @@ export class Playback {
       let poseHit: number | undefined;
       let bump: PlayerFrame['bump'];
       let fall: PlayerFrame['fall'];
+      let setBack = false;
       for (const a of this.actions.get(id)!) {
         // ジャンプ系のサーブは、スパイクと同じ腕振りで打つ
         const jumpServe = a.action === 'serve' && !!a.info?.serveType && a.info.serveType !== 'float';
@@ -376,8 +381,13 @@ export class Playback {
           pose = dive ? 'dive' : w.pose;
           poseT = (t - start) / (end - start);
           faceTo = this.faceTarget(a);
+          // オーバーハンドのトス：レフト側（自分の左のサイドライン）を向いて構え、後ろへ上げる時は向いたまま反って上げる
+          if (a.action === 'set') {
+            const left = a.team === 'A' ? 1 : -1;
+            if ((faceTo.y - a.pos.y) * left < -SET_VIEW.backFrom) { setBack = true; faceTo = { x: a.pos.x, y: a.pos.y + left * 5 }; }
+          }
           poseHit = (a.t - start) / (end - start);
-          if (!dive && (w.pose === 'receive' || w.pose === 'dig')) bump = this.bumpOf(a);
+          if (!dive && (w.pose === 'receive' || w.pose === 'dig')) bump = a.action === 'set' ? 'lift' : this.bumpOf(a);
           fall = dive ? { t: t - a.t, len: (down ? down.until : end) - a.t } : undefined;
         }
         // 触る瞬間、手を触る点に寄せる
@@ -413,7 +423,7 @@ export class Playback {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
         ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
         x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
-        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
+        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(setBack ? { setBack } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });
 
