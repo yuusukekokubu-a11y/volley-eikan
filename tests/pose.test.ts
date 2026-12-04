@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerFrame } from '../src/view/playback';
-import { hipHeight, hitShare, JUMP_FORM, SPIKE_FORM, spikeForm, targetJoints } from '../src/view/pose';
+import { bumpForm, hipHeight, hitShare, JUMP_FORM, SPIKE_FORM, spikeForm, targetJoints } from '../src/view/pose';
 
 const base: PlayerFrame = {
   id: 'p', team: 'A', number: 1, role: 'OH', height: 1.85, x: 0, y: 0, z: 0,
@@ -66,5 +66,22 @@ describe('スパイク・フェイントの腕', () => {
     const c = hitShare('tip');
     expect(spikeForm('tip', c)[0]).toBeCloseTo(SPIKE_FORM.tip.reach, 5);
     expect(spikeForm('tip', 1)[0]).toBeGreaterThan(Math.PI * 0.5);
+  });
+});
+
+describe('レシーブ・ディグの形', () => {
+  it('触る時は手を組み、サーブレシーブは膝を伸ばして押し出す', () => {
+    const at = bumpForm('push', 0.6, 0.6), after = bumpForm('push', 0.95, 0.6), early = bumpForm('push', 0.05, 0.6);
+    expect(at.clasp).toBeCloseTo(1);
+    expect(early.clasp).toBe(0);
+    expect(after.thigh).toBeLessThan(at.thigh);
+    expect(after.knee).toBeLessThan(at.knee);
+    expect(after.arm).toBeGreaterThan(at.arm);
+  });
+  it('強打のディグは触った後に腕を体の方へ引き、膝をさらに沈める', () => {
+    const at = bumpForm('absorb', 0.5, 0.5), after = bumpForm('absorb', 0.75, 0.5);
+    expect(after.arm).toBeLessThan(at.arm);
+    expect(after.elbow).toBeGreaterThan(at.elbow);
+    expect(after.knee).toBeGreaterThan(at.knee);
   });
 });

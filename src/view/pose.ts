@@ -18,6 +18,8 @@ export interface Joints {
   armF: number;
   elbowN: number;
   elbowF: number;
+  /** 両手を組む具合（0＝肩幅、1＝体の前で手を合わせる） */
+  clasp: number;
 }
 
 const PI = Math.PI;
@@ -116,6 +118,51 @@ export function spikeForm(pose: 'spike' | 'tip', t: number): [number, number, nu
   return [mix(hitA, fin, k), mix(S.pull, PI * 0.2, k), mix(hitE, S.finishElbow, k), 0.6, crunch * Math.sin(PI * Math.min(1, k * 1.5)), S.twist * (tip ? 0.3 : 1) * (1 - k * 0.5)];
 }
 
+/**
+ * レシーブ・ディグ（アンダーハンド）の形
+ *   clasp：触るまでの時間のうち、手を組み始める・組み終える割合
+ *   release：触った後の時間のうち、組んだ手をほどき始める割合
+ *   arm：触る直前の腕の角度（両腕をそろえて前の低い所へ）
+ *   push：膝で押し出した後の形（腕はボールを送る方へ少し上がる）。lead：触る前から伸び始める割合（触るまでの時間に対して）
+ *   absorb：強いボールのディグ。触った後に腕を体の方へ引き、上体を起こし、膝をさらに沈めて勢いを吸う
+ *   roll：横に来たボールへ、ボールの側の肩を下げる量（横のずれ1mあたり、上限）
+ */
+export const BUMP_FORM = {
+  clasp: [0.3, 0.8] as const,
+  release: 0.55,
+  arm: PI * 0.27,
+  push: { arm: PI * 0.42, thigh: 0.45, knee: 0.75, lean: 0.3, lead: 0.2 },
+  absorb: { arm: PI * 0.13, elbow: 0.55, lean: 0.28, sink: 0.25 },
+  roll: { perM: 0.45, max: 0.3 },
+};
+
+/**
+ * レシーブ・ディグの形：腕の角度、肘、脚（太もも・膝・前傾）、手を組む具合。
+ * t：動作の進み具合、hit：触る瞬間の進み具合
+ */
+export function bumpForm(kind: 'push' | 'absorb', t: number, hit: number): { arm: number; elbow: number; thigh: number; knee: number; lean: number; clasp: number } {
+  const F = BUMP_FORM, r = LEG_POSES.receive;
+  const h = Math.min(0.95, Math.max(0.05, hit));
+  const pre = Math.min(1, t / h), post = t < h ? 0 : (t - h) / (1 - h);
+  const clasp = t < h ? smooth((pre - F.clasp[0]) / (F.clasp[1] - F.clasp[0])) : 1 - smooth((post - F.release) / (1 - F.release));
+  // 触るまで：深く腰を落としたまま、両腕をそろえて前へ出す
+  let arm = mix(PI * 0.2, F.arm, smooth(pre / F.clasp[1]));
+  let elbow = 0.04, thigh = r.thigh, knee = r.knee, lean = r.lean;
+  if (kind === 'push') {
+    // 触る少し前から膝を伸ばし始め、触った後に押し出しきる
+    const e = t < h ? 0.3 * smooth((pre - (1 - F.push.lead)) / F.push.lead) : 0.3 + 0.7 * smooth(post / 0.6);
+    const P = F.push;
+    thigh = mix(r.thigh, P.thigh, e); knee = mix(r.knee, P.knee, e); lean = mix(r.lean, P.lean, e);
+    if (t >= h) arm = mix(F.arm, P.arm, smooth(post / 0.5));
+  } else if (t >= h) {
+    // 勢いを吸う：触った瞬間に腕を体の方へ引き、膝をさらに沈める
+    const A = F.absorb, a = smooth(post / 0.35);
+    arm = mix(F.arm, A.arm, a); elbow = mix(0.04, A.elbow, a); lean = mix(r.lean, A.lean, a);
+    knee = r.knee + A.sink * a; thigh = r.thigh + A.sink * 0.5 * a;
+  }
+  return { arm, elbow, thigh, knee, lean, clasp };
+}
+
 /** 片足踏み切りで引き上げる脚の形 */
 const ONE_FOOT_KNEE = { thigh: 1.45, knee: 1.75 };
 /** 踏み切り前に腕を後ろへ引いた角度 */
@@ -148,8 +195,11 @@ export function armAngles(pl: PlayerFrame): [number, number] | undefined {
       return t < 0.5 ? [PI * 0.4, PI * 0.9] : [PI * (1.2 - 0.5 * (t - 0.5) * 2), PI * 0.5];
     case 'receive':
     case 'dig':
-    case 'cover':
-      return [PI * 0.32, PI * 0.32];
+    case 'cover': {
+      if (!pl.bump) return [PI * 0.32, PI * 0.32];
+      const a = bumpForm(pl.bump, t, pl.poseHit ?? 0.6).arm;
+      return [a, a];
+    }
     case 'dive':
       return [PI * 0.55, PI * 0.55];
     default:
@@ -218,7 +268,7 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
       if (pl.jumpPhase === 'air') { thighN = mix(LEG_POSES.airStraight.thigh, 0.3, pl.jumpT); kneeN = LEG_POSES.airStraight.knee; }
     }
   } else if (pl.pose === 'receive' || pl.pose === 'dig' || pl.pose === 'cover') {
-    leg = LEG_POSES.receive;
+    leg = pl.bump ? bumpForm(pl.bump, pl.poseT, pl.poseHit ?? 0.6) : LEG_POSES.receive;
     thighN = leg.thigh; kneeN = leg.knee; thighF = leg.thigh - 0.15; kneeF = leg.knee; lean = leg.lean;
   } else if (pl.speed > 0.5) {
     // 移動：脚を交互に振る。速いほど大きく
@@ -258,9 +308,10 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
 
   const [armN, armF] = arms ?? [PI * 0.15, PI * 0.15];
   const [elbowN, elbowF] = elbowAngles(pl);
+  const clasp = pl.bump && (pl.pose === 'receive' || pl.pose === 'dig' || pl.pose === 'cover') ? bumpForm(pl.bump, pl.poseT, pl.poseHit ?? 0.6).clasp : 0;
   // 腕のポーズは「手前の腕＝右腕＝打つ腕」で書いてある。左利きは左右を入れ替える
-  if (pl.left) return { pitch, lean, thighN, kneeN, thighF, kneeF, armN: armF, armF: armN, elbowN: elbowF, elbowF: elbowN };
-  return { pitch, lean, thighN, kneeN, thighF, kneeF, armN, armF, elbowN, elbowF };
+  if (pl.left) return { pitch, lean, thighN, kneeN, thighF, kneeF, armN: armF, armF: armN, elbowN: elbowF, elbowF: elbowN, clasp };
+  return { pitch, lean, thighN, kneeN, thighF, kneeF, armN, armF, elbowN, elbowF, clasp };
 }
 
 /** 肘の曲げ [手前の腕, 奥の腕]。動作の腕のポーズ → 跳ぶ動き → 走り → 待機 の順に決める */
@@ -273,7 +324,12 @@ export function elbowAngles(pl: PlayerFrame): [number, number] {
     case 'set': return [1.35, 1.35];                           // 額の上で肘を曲げて受ける
     case 'dump': return t < 0.5 ? [1.35, 1.35] : [0.3, 0.8];
     case 'serve': return t < 0.5 ? [0.3, 0.2] : [0.15, 0.3];
-    case 'receive': case 'dig': case 'cover': case 'dive': return [0.04, 0.04];
+    case 'receive': case 'dig': case 'cover': {
+      if (!pl.bump) return [0.04, 0.04];
+      const e = bumpForm(pl.bump, t, pl.poseHit ?? 0.6).elbow;
+      return [e, e];
+    }
+    case 'dive': return [0.04, 0.04];
   }
   if (pl.stance && pl.speed < 3 && pl.jumpPhase === 'none') { const e = STANCE_POSES[pl.stance].elbows; return [e, e]; }
   if (pl.jumpPhase === 'prep') return [0.15, 0.15];

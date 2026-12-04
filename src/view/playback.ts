@@ -89,6 +89,10 @@ export interface PlayerFrame {
   faceTo?: Vec2;
   /** ブロックの着地の直後：ボールの方へ素早く振り向く */
   quickTurn?: boolean;
+  /** 動作のポーズの中で、ボールに触る瞬間の進み具合（0〜1） */
+  poseHit?: number;
+  /** レシーブ・ディグの受け方：push＝膝で押し出す、absorb＝腕を引いて強いボールの勢いを吸う */
+  bump?: 'push' | 'absorb';
   /** 構え：receive＝サーブレシーブ、defend＝相手の攻撃を待つ守備、net＝ネット前でブロックに備える */
   stance?: Stance;
   /** スプリットステップ（相手が打つ瞬間に合わせた小さな跳び）の進み具合 0〜1 */
@@ -112,6 +116,8 @@ export const JUMP_LAND = 0.35;
 const CONTACT_IN = 0.3;
 const CONTACT_HOLD = 0.06;
 const CONTACT_OUT = 0.22;
+/** レシーブ・ディグ：飛んでくるボールがこの速さ（m/s）より速いディグは、腕を引いて勢いを吸う（サーブレシーブはいつも膝で押し出す） */
+export const BUMP_VIEW = { hardSpeed: 13 };
 
 export interface Frame {
   t: number;
@@ -387,6 +393,8 @@ export class Playback {
       let contact: Contact | undefined;
       let faceTo: Vec2 | undefined;
       let quickTurn = false;
+      let poseHit: number | undefined;
+      let bump: PlayerFrame['bump'];
       for (const a of this.actions.get(id)!) {
         // ジャンプ系のサーブは、スパイクと同じ腕振りで打つ
         const jumpServe = a.action === 'serve' && !!a.info?.serveType && a.info.serveType !== 'float';
@@ -412,6 +420,8 @@ export class Playback {
           pose = dive ? 'dive' : w.pose;
           poseT = (t - start) / (end - start);
           faceTo = this.faceTarget(a);
+          poseHit = (a.t - start) / (end - start);
+          if (!dive && (w.pose === 'receive' || w.pose === 'dig')) bump = this.bumpOf(a);
         }
         // 触る瞬間、手を触る点に寄せる
         const hands = HANDS[act];
@@ -446,7 +456,7 @@ export class Playback {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
         ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
         x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
-        jumpPhase, jumpT, contact, faceTo, ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
+        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });
 
@@ -470,6 +480,15 @@ export class Playback {
   private arrivalBefore(id: string, t: number): number {
     const seg = this.segOf(id, t);
     return seg ? seg.t + seg.dur : -Infinity;
+  }
+
+  /** レシーブ・ディグの受け方：速いボールのディグは勢いを吸い、それ以外は膝で押し出す */
+  private bumpOf(a: ActionEv): 'push' | 'absorb' {
+    if (a.action !== 'dig' && a.action !== 'cover') return 'push';
+    const inc = this.rec.ball.find(s => Math.abs(s.t1 - a.t) < 0.005);
+    if (!inc || inc.t1 <= inc.t0) return 'push';
+    const d = Math.hypot(inc.to.x - inc.from.x, inc.to.y - inc.from.y, inc.to.z - inc.from.z);
+    return d / (inc.t1 - inc.t0) > BUMP_VIEW.hardSpeed ? 'absorb' : 'push';
   }
 
   /** 動作の時に向く点：受けるボールは来る方向、トス・スパイク・サーブは打つ方向、ブロックはネットの向こう */

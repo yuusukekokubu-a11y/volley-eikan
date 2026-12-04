@@ -4,7 +4,7 @@
 
 import type { Frame, PlayerFrame } from './playback';
 import { Gait, type FootOut } from './gait';
-import { blendJoints, FIG, spikeForm, STANCE_POSES, targetJoints, type Joints } from './pose';
+import { blendJoints, BUMP_FORM, FIG, spikeForm, STANCE_POSES, targetJoints, type Joints } from './pose';
 
 /** 待機中の足踏みの速さ（ラジアン/秒。2πで左右1回ずつ） */
 const IDLE_STEP_RATE = 7.5;
@@ -102,7 +102,13 @@ export class Motion {
     const fwdAcc = pl.ax * cos + pl.ay * sin;
     const sideAcc = -pl.ax * sin + pl.ay * cos;
     let lean = j.lean + clampN(fwdAcc * 0.05, -BRACE.leanBackMax, 0.32);
-    const roll = clampN(sideAcc * 0.035, -0.2, 0.2);
+    let roll = clampN(sideAcc * 0.035, -0.2, 0.2);
+    // レシーブ・ディグ：横に来たボールには、ボールの側の肩を下げて腕の面をボールへ向ける
+    const c = pl.contact;
+    if (c && (pl.pose === 'receive' || pl.pose === 'dig' || pl.pose === 'cover')) {
+      const side = -(c.pos.x - pl.x) * sin + (c.pos.y - pl.y) * cos;  // ＋で体の左
+      roll += clampN(side * BUMP_FORM.roll.perM, -BUMP_FORM.roll.max, BUMP_FORM.roll.max) * c.w;
+    }
     // 走り出し（蹴り出し）と止まる時（踏ん張り）は膝を曲げて沈む
     const grounded = pl.jumpPhase === 'none' && pl.pose !== 'dive';
     if (grounded) {

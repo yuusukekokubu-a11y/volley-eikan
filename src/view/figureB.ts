@@ -157,7 +157,9 @@ export class FigureB implements Figure {
       // 後ろへ引いた手は大きく見せる
       const back = a < 0 ? 1 + (EXAG.handBack - 1) * Math.min(1, -a / 1.2) : 1;
       const len = B.armLen * F * (1 - 0.3 * Math.min(1, elbow / 1.5)) * back;
-      m.position.set(len * Math.sin(a), B.shoulderY * F - len * Math.cos(a), side * B.shoulderSide * F);
+      // 手を組む時は、両手を体の前の真ん中で合わせる
+      const z = side * (B.shoulderSide + (B.handR * 0.9 - B.shoulderSide) * j.clasp) * F;
+      m.position.set(len * Math.sin(a), B.shoulderY * F - len * Math.cos(a), z);
     };
     hand(this.handN, j.armN, j.elbowN, 1);
     hand(this.handF, j.armF, j.elbowF, -1);
