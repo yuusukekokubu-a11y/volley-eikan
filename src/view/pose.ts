@@ -132,7 +132,7 @@ export const BUMP_FORM = {
   release: 0.55,
   arm: PI * 0.27,
   push: { arm: PI * 0.42, thigh: 0.45, knee: 0.75, lean: 0.3, lead: 0.2 },
-  absorb: { arm: PI * 0.13, elbow: 0.55, lean: 0.28, sink: 0.25 },
+  absorb: { arm: PI * 0.2, elbow: 1.0, lean: 0.02, sink: 0.35 },
   roll: { perM: 0.45, max: 0.3 },
 };
 
@@ -161,6 +161,21 @@ export function bumpForm(kind: 'push' | 'absorb', t: number, hit: number): { arm
     knee = r.knee + A.sink * a; thigh = r.thigh + A.sink * 0.5 * a;
   }
   return { arm, elbow, thigh, knee, lean, clasp };
+}
+
+/**
+ * 飛び込み（倒れる）の時間（秒）
+ *   fall：触る前から倒れ込み始める時間、flat：触った後、床に伏せきるまで
+ *   getUp：立ち直る時刻の前の、起き上がりにかける時間、kneel：起き上がる途中で膝をつく時に足す曲げ（太もも・膝）
+ */
+export const DIVE_FORM = { fall: 0.35, flat: 0.12, getUp: 0.55, kneel: { thigh: 0.5, knee: 1.0 } };
+
+/** 倒れ具合 0（立っている）〜1（床に伏せている）。t：触ってからの時間（触る前は負）、len：触ってから立ち直るまで */
+export function diveDown(t: number, len: number): number {
+  const F = DIVE_FORM;
+  if (t < F.flat) return smooth((t + F.fall) / (F.fall + F.flat));
+  const up0 = Math.max(F.flat, len - F.getUp);
+  return t < up0 ? 1 : 1 - smooth((t - up0) / Math.max(0.05, len - up0));
 }
 
 /** 片足踏み切りで引き上げる脚の形 */
@@ -218,9 +233,8 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
   let arms = armAngles(pl);
 
   if (pl.pose === 'dive') {
-    // 倒れ込む → 床に伏せる → 少し起き上がる
-    const t = pl.poseT;
-    const down = t < 0.45 ? smooth(t / 0.45) : 1 - 0.35 * smooth((t - 0.45) / 0.55);
+    // 倒れ込む → 床に伏せる → 起き上がる（記録の体勢の、立ち直る時刻まで）
+    const down = pl.fall ? diveDown(pl.fall.t, pl.fall.len) : pl.poseT < 0.45 ? smooth(pl.poseT / 0.45) : 1 - 0.35 * smooth((pl.poseT - 0.45) / 0.55);
     pitch = 1.25 * down;
     leg = LEG_POSES.dive;
     thighN = mix(LEG_POSES.receive.thigh, leg.thigh, down);
@@ -228,6 +242,12 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
     thighF = thighN - 0.25;
     kneeF = kneeN + 0.2;
     lean = mix(LEG_POSES.receive.lean, leg.lean, down);
+    // 起き上がる途中は、膝をついてから立つ（膝を深く曲げる）
+    if (pl.fall && pl.fall.t > DIVE_FORM.flat) {
+      const kneel = Math.sin(PI * down);
+      thighN += DIVE_FORM.kneel.thigh * kneel; kneeN += DIVE_FORM.kneel.knee * kneel;
+      thighF += DIVE_FORM.kneel.thigh * kneel; kneeF += DIVE_FORM.kneel.knee * kneel;
+    }
   } else if (pl.jumpPhase !== 'none') {
     const k = pl.jumpT;
     if (pl.jumpPhase === 'prep') {

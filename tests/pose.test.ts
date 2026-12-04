@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerFrame } from '../src/view/playback';
-import { bumpForm, hipHeight, hitShare, JUMP_FORM, SPIKE_FORM, spikeForm, targetJoints } from '../src/view/pose';
+import { bumpForm, DIVE_FORM, diveDown, hipHeight, hitShare, JUMP_FORM, SPIKE_FORM, spikeForm, targetJoints } from '../src/view/pose';
 
 const base: PlayerFrame = {
   id: 'p', team: 'A', number: 1, role: 'OH', height: 1.85, x: 0, y: 0, z: 0,
@@ -83,5 +83,15 @@ describe('レシーブ・ディグの形', () => {
     expect(after.arm).toBeLessThan(at.arm);
     expect(after.elbow).toBeGreaterThan(at.elbow);
     expect(after.knee).toBeGreaterThan(at.knee);
+  });
+});
+
+describe('飛び込んだ後の起き上がり', () => {
+  it('触った後は床に伏せ、立ち直る時刻に向けて起き上がる', () => {
+    expect(diveDown(-0.5, 1.2)).toBe(0);
+    expect(diveDown(0.3, 1.2)).toBe(1);
+    expect(diveDown(1.2 - DIVE_FORM.getUp / 2, 1.2)).toBeGreaterThan(0);
+    expect(diveDown(1.2 - DIVE_FORM.getUp / 2, 1.2)).toBeLessThan(1);
+    expect(diveDown(1.2, 1.2)).toBe(0);
   });
 });

@@ -83,6 +83,8 @@ export interface PlayerFrame {
   faceTo?: Vec2;
   /** ブロックの着地の直後：ボールの方へ素早く振り向く */
   quickTurn?: boolean;
+  /** 飛び込み：触ってからの時間 t（秒、触る前は負）と、起き上がり終えるまでの時間 len（秒） */
+  fall?: { t: number; len: number };
   /** 動作のポーズの中で、ボールに触る瞬間の進み具合（0〜1） */
   poseHit?: number;
   /** レシーブ・ディグの受け方：push＝膝で押し出す、absorb＝腕を引いて強いボールの勢いを吸う */
@@ -132,6 +134,7 @@ interface MoveSeg {
 
 type ActionEv = Extract<RallyEvent, { type: 'action' }>;
 type JumpEv = Extract<RallyEvent, { type: 'jump' }>;
+type PostureEv = Extract<RallyEvent, { type: 'posture' }>;
 
 /** ポーズを取る時間（動作の時刻の前後、秒）。前の時間は「着いてから」に切り詰める */
 export const POSE_WINDOW: Partial<Record<ActionType, { pose: Pose; before: number; after: number }>> = {
@@ -158,6 +161,8 @@ const isDive = (a: ActionEv) => (a.action === 'dig' || a.action === 'receive' ||
 export class Playback {
   private moves = new Map<string, MoveSeg[]>();
   private jumps = new Map<string, JumpEv[]>();
+  /** 体勢（倒れた・崩れた・着地）。倒れたら起き上がるまで寝ている */
+  private postures = new Map<string, PostureEv[]>();
   private actions = new Map<string, ActionEv[]>();
   private place = new Map<string, Vec2>();
   /** すべての動作（時刻の順） */
@@ -172,12 +177,14 @@ export class Playback {
     for (const pl of rec.placements) {
       this.moves.set(pl.playerId, []);
       this.jumps.set(pl.playerId, []);
+      this.postures.set(pl.playerId, []);
       this.actions.set(pl.playerId, []);
       this.place.set(pl.playerId, pl.pos);
     }
     this.allActions = rec.events.filter((e): e is ActionEv => e.type === 'action');
     for (const e of rec.events) {
       if (e.type === 'jump') this.jumps.get(e.playerId)!.push(e);
+      if (e.type === 'posture') this.postures.get(e.playerId)!.push(e);
       else if (e.type === 'action') this.actions.get(e.playerId)!.push(e);
     }
     // 移動は、前の移動の途中からでも次の移動に切り替わる
@@ -190,7 +197,7 @@ export class Playback {
       // 踏み切りに着く移動は助走、飛びつきの時刻まで走る移動は走り込み
       let kind: MoveKind = 'run';
       if (this.jumps.get(e.playerId)!.some(j => Math.abs(j.t - end) < 0.03)) kind = 'approach';
-      if (this.actions.get(e.playerId)!.some(a => isDive(a) && Math.abs(a.t - end) < 0.03)) kind = 'dive';
+      if (this.actions.get(e.playerId)!.some(a => this.diving(a) && Math.abs(a.t - end) < 0.03)) kind = 'dive';
       const seg: MoveSeg = { t: e.t, from: segAt(prev, e.t), to: e.to, dur: e.dur, kind };
       if (kind === 'run') {
         // 走っている途中なら、その速さのうち新しい向きの分を引き継ぐ。走り終わりにすぐ次の移動が続くなら減速しない
@@ -340,6 +347,7 @@ export class Playback {
       let quickTurn = false;
       let poseHit: number | undefined;
       let bump: PlayerFrame['bump'];
+      let fall: PlayerFrame['fall'];
       for (const a of this.actions.get(id)!) {
         // ジャンプ系のサーブは、スパイクと同じ腕振りで打つ
         const jumpServe = a.action === 'serve' && !!a.info?.serveType && a.info.serveType !== 'float';
@@ -347,14 +355,17 @@ export class Playback {
         const act: ActionType = a.action === 'set' && a.info?.underhand ? 'dig' : a.action;
         const w = jumpServe ? POSE_WINDOW.spike : POSE_WINDOW[act];
         if (!w) continue;
-        const dive = isDive(a);
+        const dive = this.diving(a);
+        // 倒れた・崩れた体勢（記録の体勢）：立ち直るまでポーズを続ける
+        const down = this.postureAt(id, a.t, 'dive'), lunge = this.postureAt(id, a.t, 'lunge');
         // 移動 → 着いてからポーズ：構え始めは「その動作に向けた移動が終わった時刻」より前にしない
         const arrive = this.arrivalBefore(id, a.t);
         let start = a.t - (dive ? 0.35 : w.before);
         if (!dive && !jumpServe && a.action !== 'spike' && a.action !== 'tip' && a.action !== 'toss') {
           start = Math.max(start, Math.min(arrive, a.t - 0.1));
         }
-        let end = a.t + (dive ? 0.6 : w.after);
+        let end = down ? down.until : a.t + (dive ? 0.6 : w.after);
+        if (lunge) end = Math.max(end, lunge.until);
         // ブロック：跳んでいる間だけ腕を上げ、着地したらすぐボールの方へ振り向く
         const bj = a.action === 'block' ? this.jumps.get(id)!.find(j => j.t <= a.t + 0.05 && a.t <= j.t + j.dur) : undefined;
         if (bj) {
@@ -367,6 +378,7 @@ export class Playback {
           faceTo = this.faceTarget(a);
           poseHit = (a.t - start) / (end - start);
           if (!dive && (w.pose === 'receive' || w.pose === 'dig')) bump = this.bumpOf(a);
+          fall = dive ? { t: t - a.t, len: (down ? down.until : end) - a.t } : undefined;
         }
         // 触る瞬間、手を触る点に寄せる
         const hands = HANDS[act];
@@ -401,7 +413,7 @@ export class Playback {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
         ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
         x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
-        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
+        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });
 
@@ -425,6 +437,19 @@ export class Playback {
   private arrivalBefore(id: string, t: number): number {
     const seg = this.segOf(id, t);
     return seg ? seg.t + seg.dur : -Infinity;
+  }
+
+  /** その時刻に崩した体勢（記録の体勢）。なければ undefined */
+  private postureAt(id: string, t: number, kind: PostureEv['kind']): PostureEv | undefined {
+    return this.postures.get(id)!.find(p => p.kind === kind && Math.abs(p.t - t) < 0.01);
+  }
+
+  private hasPosture?: boolean;
+  /** 飛び込んで触る：記録の体勢が「倒れた」。体勢のない古い記録は触る高さで決める */
+  private diving(a: ActionEv): boolean {
+    this.hasPosture ??= this.rec.events.some(e => e.type === 'posture');
+    if (this.hasPosture) return !!this.postureAt(a.playerId, a.t, 'dive');
+    return isDive(a);
   }
 
   /** レシーブ・ディグの受け方：速いボールのディグは勢いを吸い、それ以外は膝で押し出す */
