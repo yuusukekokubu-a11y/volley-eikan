@@ -102,3 +102,29 @@ describe('ブロックの見せ方', () => {
     expect(n).toBeGreaterThan(5);
   });
 });
+
+describe('ブロックの跳び方', () => {
+  it('空中では体が横に動かない（真上に上がって下りる）', () => {
+    const A = makeTeam(1, 'A', 'male', 55), B = makeTeam(2, 'B', 'male', 55);
+    let n = 0;
+    for (let s = 1; s <= 150; s++) {
+      const rec = simulateRally({ gender: s % 3 ? 'male' : 'female', teams: { A, B }, serving: s % 2 ? 'A' : 'B', seed: s });
+      const before = JSON.stringify(rec.events);
+      const pb = new Playback(rec);
+      for (const b of rec.events) {
+        if (b.type !== 'action' || b.action !== 'block') continue;
+        const j = rec.events.find(e => e.type === 'jump' && e.playerId === b.playerId && e.t <= b.t + 0.05 && b.t <= e.t + e.dur);
+        if (!j || j.type !== 'jump') continue;
+        const at = (t: number) => pb.frame(t).players.find(q => q.id === b.playerId)!;
+        const p0 = at(j.t);
+        for (const k of [0.25, 0.5, 0.75, 1]) {
+          const p = at(j.t + j.dur * k);
+          expect(Math.hypot(p.x - p0.x, p.y - p0.y)).toBeLessThan(0.01);
+        }
+        n++;
+      }
+      expect(JSON.stringify(rec.events)).toBe(before);
+    }
+    expect(n).toBeGreaterThan(100);
+  });
+});

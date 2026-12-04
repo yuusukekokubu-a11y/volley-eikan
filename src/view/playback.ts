@@ -43,6 +43,13 @@ export interface Contact {
  *   turn：着地からこの時間は、ボールの方へ素早く振り向く（秒）
  */
 export const BLOCK_VIEW = { over: 0.15, spread: 0.17, meet: 0.08, spreadMax: 0.4, release: 0.1, turn: 0.5 };
+/**
+ * ブロックの跳び方（見た目だけ）：横の移動は跳ぶ前に済ませ、空中では真上に上がって下りる
+ *   plant：踏み切りのこれだけ前に移動を終える（秒）、sideSpeed：位置合わせの横の移動の速さの目安（m/s）、
+ *   maxSpeed：それでも間に合わない時の速さの上限（m/s。届かない分は手を横に出して合わせる）
+ *   handSide：手を横に出して合わせる上限（体の中心から、m）
+ */
+export const BLOCK_PLANT = { plant: 0.12, sideSpeed: 4, maxSpeed: 6.5, handSide: 0.5 };
 
 export interface PlayerFrame {
   id: string;
@@ -201,7 +208,56 @@ export class Playback {
       cur.set(e.playerId, seg);
     }
     this.serveDrift(rec);
+    this.blockPlant();
     this.blockWalls();
+  }
+
+  /** ブロックの空中で体が横に動かないよう、移動を跳ぶ前と着地の後へ寄せる（BLOCK_PLANT） */
+  private blockPlant() {
+    for (const a of this.allActions) {
+      if (a.action !== 'block') continue;
+      const j = this.jumps.get(a.playerId)!.find(x => x.t <= a.t + 0.05 && a.t <= x.t + x.dur);
+      if (!j) continue;
+      const segs = this.moves.get(a.playerId)!;
+      const land = j.t + j.dur, plantAt = j.t - BLOCK_PLANT.plant;
+      const changed = new Set<MoveSeg>();
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (s.dur <= 0 || s.t + s.dur <= j.t || s.t >= land) continue;
+        changed.add(s);
+        if (i + 1 < segs.length) changed.add(segs[i + 1]);
+        if (s.t >= a.t) {
+          // ブロックの後の移動（守備へ戻るなど）は、着地してから
+          s.t = land;
+          continue;
+        }
+        // 位置合わせの移動は、踏み切りの前に終える。時間が足りなければ早めに動き出す（前の移動の始まりより前にはしない）
+        const d = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
+        const need = Math.max(0.1, d / BLOCK_PLANT.sideSpeed);
+        const floor = i > 0 ? segs[i - 1].t + 0.02 : 0;
+        const t0 = Math.max(floor, Math.min(s.t, plantAt - need));
+        const dur = Math.max(0.05, plantAt - t0);
+        // それでも速すぎる時は、届く所までにする（残りは手を横に出して合わせる）
+        const reach = BLOCK_PLANT.maxSpeed * dur;
+        if (d > reach) {
+          const k = reach / d;
+          s.to = { x: s.from.x + (s.to.x - s.from.x) * k, y: s.from.y + (s.to.y - s.from.y) * k };
+        }
+        s.t = t0;
+        s.dur = dur;
+      }
+      if (!changed.size) continue;
+      // 時刻の順に並べ直し、それぞれの出だしを前の移動の途中から引き継ぐ（変えた移動だけ速さの付け方を計算し直す）
+      segs.sort((x, y) => x.t - y.t);
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (i > 0) s.from = segAt(segs[i - 1], s.t);
+        if (changed.has(s) && s.kind === 'run') {
+          const d = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
+          s.prof = runProfile(d, s.dur, 0, false);
+        }
+      }
+    }
   }
 
   /** ブロックの手の置き場所（BLOCK_VIEW）。同じ時に跳ぶ2枚・3枚は、内側の手を寄せて壁にする */
@@ -217,9 +273,12 @@ export class Playback {
         return d.length ? Math.min(BLOCK_VIEW.spreadMax, Math.max(BLOCK_VIEW.spread, Math.min(...d) / 2 - BLOCK_VIEW.meet / 2)) : BLOCK_VIEW.spread;
       };
       const x = fx * BLOCK_VIEW.over;
+      // 体が跳んだ位置と記録の位置がずれていれば、手を横に出して合わせる（上限 handSide）
+      const body = this.posAt(a.playerId, a.t);
+      const cy = body.y + Math.max(-BLOCK_PLANT.handSide, Math.min(BLOCK_PLANT.handSide, a.pos.y - body.y));
       this.blockHands.set(a, [
-        { x, y: a.pos.y - fx * side(1), z: a.pos.z },
-        { x, y: a.pos.y + fx * side(-1), z: a.pos.z },
+        { x, y: cy - fx * side(1), z: a.pos.z },
+        { x, y: cy + fx * side(-1), z: a.pos.z },
       ]);
     }
   }
