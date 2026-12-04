@@ -1691,11 +1691,12 @@ class RallySim {
       // 1人目は遅れても跳ぶ（lateLimit まで）。2人目・3人目は、間に合わないなら跳ばずに守備に残る
       if (late > (res.length === 0 ? BLOCK.lateLimit : BLOCK.commitLate)) return;
       // 横の移動は踏み切りまでに済ませる。間に合わない分は、届いた所で跳ぶ（ずれた分＝遅れた分だけ効きが下がる）
+      // 体勢を立て直す前に踏み切りが来る選手は跳べない。読むのが遅れて動き出せなければ、その場で跳ぶ
       const tJump = sb.tHit - TIMING.blockRise;
-      if (tStart >= tJump) return;
+      if (this.ready(c) > tJump) return;
       const full = Math.abs(spot.v - p.v) / sideSpeed(sp);
-      const moveDur = Math.min(full, tJump - tStart);
-      if (moveDur < full) spot.v = p.v + (spot.v - p.v) * (moveDur / full);
+      const moveDur = Math.max(0, Math.min(full, tJump - tStart));
+      if (moveDur < full) spot.v = p.v + (spot.v - p.v) * (full > 0 ? moveDur / full : 0);
       const timing = late <= 0 ? 1 : 1 - (late / BLOCK.lateLimit) * BLOCK.latePenalty;
       if (moveDur >= 0.12) this.moveTo(c, spot, tStart, { dur: moveDur });
       else if (tJump - 0.12 >= this.ready(c)) this.moveTo(c, spot, tJump - 0.12, { dur: 0.12 });  // 小さな位置合わせ
