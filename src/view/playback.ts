@@ -76,6 +76,8 @@ export interface PlayerFrame {
   jumpT: number;
   /** 片足で踏み切るジャンプ（ブロード） */
   oneFoot?: boolean;
+  /** ブロックの跳び（踏み込み・空中・着地）：上体を起こしたまま真上に跳ぶ */
+  blockJump?: boolean;
   /** 左利き（打つ腕が左。描画で腕の左右を入れ替える） */
   left?: boolean;
   contact?: Contact;
@@ -119,6 +121,11 @@ export const JUMP_LAND = 0.35;
 const CONTACT_IN = 0.3;
 const CONTACT_HOLD = 0.06;
 const CONTACT_OUT = 0.22;
+/**
+ * 片手で打つ時（スパイク・フェイント・サーブ・ツーアタック）は、腕の振りで打つ点まで来るので、手を寄せるのは触る直前だけにする
+ * （早くから寄せると、振りかぶった手が頭の真上から出てくるように見えるため）
+ */
+const CONTACT_IN_HIT = 0.05;
 /** レシーブ・ディグ：飛んでくるボールがこの速さ（m/s）より速いディグは、腕を引いて勢いを吸う（サーブレシーブはいつも膝で押し出す） */
 export const BUMP_VIEW = { hardSpeed: 13 };
 /** オーバーハンドのトス：上げる先が、レフト側を向いた体の後ろへこれ（m）より回り込む時はバックトス */
@@ -362,7 +369,10 @@ export class Playback {
       let jumpPhase: JumpPhase = 'none';
       let jumpT = 0;
       let oneFoot = false;
+      let blockJump = false;
+      const isBlockJump = (j: { t: number; dur: number }) => this.actions.get(id)!.some(a => a.action === 'block' && a.t >= j.t && a.t <= j.t + j.dur);
       for (const j of this.jumps.get(id)!) {
+        const ph0: JumpPhase = jumpPhase;
         if (t >= j.t && t <= j.t + j.dur) {
           const s = (t - j.t) / j.dur;
           z = Math.max(z, j.height * 4 * s * (1 - s));
@@ -377,6 +387,7 @@ export class Playback {
           jumpPhase = 'land';
           jumpT = (t - j.t - j.dur) / JUMP_LAND;
         }
+        if (jumpPhase !== ph0) blockJump = isBlockJump(j);
       }
 
       let pose: Pose = 'ready';
@@ -428,7 +439,7 @@ export class Playback {
         // 触る瞬間、手を触る点に寄せる
         const hands = HANDS[act];
         if (hands) {
-          const inStart = Math.max(a.t - CONTACT_IN, Math.min(start, a.t - 0.1));
+          const inStart = hands === 'hit' ? a.t - CONTACT_IN_HIT : Math.max(a.t - CONTACT_IN, Math.min(start, a.t - 0.1));
           let cw = 0;
           const hold = bj ? Math.max(CONTACT_HOLD, bj.t + bj.dur - BLOCK_VIEW.release - a.t) : CONTACT_HOLD;
           if (t >= inStart && t < a.t) cw = smooth((t - inStart) / (a.t - inStart));
@@ -458,7 +469,7 @@ export class Playback {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
         ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
         x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
-        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(setBack ? { setBack } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
+        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(setBack ? { setBack } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(blockJump && jumpPhase !== 'none' ? { blockJump } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });
 

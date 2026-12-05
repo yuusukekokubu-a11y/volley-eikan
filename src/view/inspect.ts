@@ -60,6 +60,7 @@ const SET_NAME: Record<string, string> = { quick: '速攻', timeDiff: '時間差
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
 const r3 = new Render3D($('view').querySelector('canvas')!, 'male');
+(window as unknown as { __r3: unknown }).__r3 = r3; // 確認用：画面写真のスクリプトから人形の位置を読む
 
 let gender: Gender = params.get('gender') === 'female' ? 'female' : 'male';
 let seed = Number(params.get('seed') || 1);

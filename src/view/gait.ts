@@ -28,6 +28,12 @@ export const GAIT = {
   approachMin: 0.4,
   approachMax: 1.1,
   approachLift: 0.13,
+  /** 床に着いている足が、戻る位置（体の下）からこれ以上離れない（m）。離れそうなら体の方へ引き寄せる */
+  maxDrift: 0.45,
+  /** 止まっていた所から動き出す時は、体がこの割合（一歩の幅に対して）進んだら、すぐ一歩目を踏み出す */
+  firstStep: 0.3,
+  /** 一歩の途中の足が体の中心から離れる上限（m）。速く走っている時も足が体の下から置いていかれない */
+  maxReach: 0.5,
 };
 
 export interface FootHome {
@@ -54,6 +60,8 @@ export class Gait {
   private feet: [Foot, Foot] | undefined;
   /** 前の一歩から進んだ距離 */
   private travel = 0;
+  /** 止まっていた（次の一歩が動き出しの一歩目） */
+  private still = true;
   /**
    * 脚と腕の振りの位相（pose.ts の runPhase）。手前の足が踏み出す間に −π/2 → π/2、奥の足が踏み出す間に π/2 → 3π/2。
    * 踏み出していない間は止まる
@@ -100,9 +108,13 @@ export class Gait {
         : along > 0.7 ? full : Math.min(full, GAIT.sideMax + (full - GAIT.sideMax) * Math.max(0, along) / 0.7);
       this.travel += speed * dt;
       // 体が一歩分進んだら、または足が体から離れすぎたら、遅れている方の足を踏み出す
-      const drift = this.feet.map((f, i) => { const h = toWorld(home[i], x, y); return Math.hypot(f.x - h.x, f.y - h.y); });
+      // 遅れている足は、もう片方の足が一歩の途中でも踏み出す（足が体の下から置いていかれないように）
+      const drift = this.feet.map((f, i) => (f.swing ? -1 : Math.hypot(f.x - toWorld(home[i], x, y).x, f.y - toWorld(home[i], x, y).y)));
       const i = drift[0] >= drift[1] ? 0 : 1;
-      if (!swinging && (this.travel >= len || drift[i] > len * 0.75)) {
+      const need = this.still ? len * GAIT.firstStep : len;
+      // 引き寄せる上限（maxDrift）に届く前に踏み出す
+      if (drift[i] >= 0 && ((!swinging && this.travel >= need) || drift[i] > Math.min(len * 0.6, GAIT.maxDrift * 0.85))) {
+        this.still = false;
         // 足を上げている間に体が進む分の先の、戻る位置よりさらに半歩先へ
         const dur = Math.min(GAIT.swingMax, Math.max(GAIT.swingMin, (len / speed) * GAIT.swingShare));
         const px = x + vx * dur, py = y + vy * dur;
@@ -114,12 +126,19 @@ export class Gait {
     } else if (!swinging) {
       // 止まっている：戻る位置からずれた足を一歩で戻す（ずれの大きい方から）
       this.travel = 0;
+      this.still = true;
       const d = this.feet.map((f, i) => { const h = toWorld(home[i], x, y); return { i, h, d: Math.hypot(f.x - h.x, f.y - h.y) }; })
         .sort((a, b) => b.d - a.d)[0];
       if (d.d > GAIT.settle) {
         this.step(d.i, d.h.x, d.h.y, Math.min(GAIT.swingMax, Math.max(GAIT.swingMin + 0.05, d.d * 0.6)), GAIT.liftBase);
       }
     }
+    // 床に着いている足が体の下から離れすぎたら、体の方へ引き寄せる
+    this.feet.forEach((f, i) => {
+      if (f.swing) return;
+      const h = toWorld(home[i], x, y), d = Math.hypot(f.x - h.x, f.y - h.y);
+      if (d > GAIT.maxDrift) { f.x = h.x + (f.x - h.x) * GAIT.maxDrift / d; f.y = h.y + (f.y - h.y) * GAIT.maxDrift / d; }
+    });
     return this.local(x, y, c, s);
   }
 
@@ -148,7 +167,9 @@ export class Gait {
         fy = f.swing.fy + (f.swing.ty - f.swing.fy) * e;
         lift = f.swing.h * Math.sin(Math.PI * u);
       }
-      const dx = fx - x, dy = fy - y;
+      let dx = fx - x, dy = fy - y;
+      const d = Math.hypot(dx, dy);
+      if (f.swing && d > GAIT.maxReach) { dx *= GAIT.maxReach / d; dy *= GAIT.maxReach / d; }
       return { fwd: dx * c + dy * s, side: -dx * s + dy * c, lift };
     }) as [FootOut, FootOut];
   }

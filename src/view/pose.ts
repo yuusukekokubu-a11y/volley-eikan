@@ -64,6 +64,8 @@ export const JUMP_FORM = {
   landDeep: { thigh: 1.1, knee: 1.75, lean: 0.45 },
   sinkShare: 0.68,
   landShare: 0.25,
+  /** ブロック：沈む時・着地の時の上体の前傾（上体を起こしたまま真上に跳び、相手側へ出すのは手だけ） */
+  blockLean: 0.06,
 };
 
 /**
@@ -318,11 +320,12 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
       if (k < JUMP_FORM.sinkShare) {
         const c = smooth(k / JUMP_FORM.sinkShare);
         leg = { thigh: mix(r.thigh, d.thigh, c), knee: mix(r.knee, d.knee, c), lean: mix(r.lean, d.lean, c) };
-        if (!arms) arms = [mix(PI * 0.15, ARM_BACK, c), mix(PI * 0.15, ARM_BACK, c)];
+        // ブロックは腕を後ろへ引かず、両手を肩の前に構えたまま沈む
+        if (!arms) arms = pl.blockJump ? [PI * 0.6, PI * 0.6] : [mix(PI * 0.15, ARM_BACK, c), mix(PI * 0.15, ARM_BACK, c)];
       } else {
         const e = smooth((k - JUMP_FORM.sinkShare) / (1 - JUMP_FORM.sinkShare));
         leg = { thigh: mix(d.thigh, st.thigh, e), knee: mix(d.knee, st.knee, e), lean: mix(d.lean, st.lean, e) };
-        if (!arms) arms = [mix(ARM_BACK, PI * 0.9, e), mix(ARM_BACK, PI * 0.9, e)];
+        if (!arms) arms = pl.blockJump ? [mix(PI * 0.6, PI * 0.95, e), mix(PI * 0.6, PI * 0.95, e)] : [mix(ARM_BACK, PI * 0.9, e), mix(ARM_BACK, PI * 0.9, e)];
       }
     } else if (pl.jumpPhase === 'air') {
       // 空中：伸び上がったまま上がり → 脚をたたむ（スパイクは上体を反らす）→ 着地に向けて脚を伸ばす
@@ -341,7 +344,9 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
       if (!arms) arms = [PI * (0.15 + 0.2 * c), PI * (0.15 + 0.2 * c)];
     }
     thighN = leg.thigh; kneeN = leg.knee; thighF = leg.thigh - 0.1; kneeF = leg.knee + 0.05;
-    lean = leg.lean;
+    lean = pl.blockJump ? (pl.jumpPhase === 'air' ? 0 : Math.min(leg.lean, JUMP_FORM.blockLean)) : leg.lean;
+    // ブロック：上体を起こしたまま、膝だけで沈む（腰を引かず真下へ）
+    if (pl.blockJump) { const d = leg.thigh * 0.35; thighN -= d; thighF -= d; }
     if (pl.oneFoot && pl.jumpPhase !== 'land') {
       // 片足踏み切り（ブロード）：踏み切る脚（手前）で踏み込み、奥の脚は膝を高く引き上げる
       const up = pl.jumpPhase === 'prep' ? smooth(pl.jumpT) : 1 - 0.4 * smooth(pl.jumpT);

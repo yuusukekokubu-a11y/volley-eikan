@@ -101,7 +101,8 @@ export class Motion {
     // 加速で前傾、減速で上体を起こす（後ろへは倒れすぎない）。横への加速では内側へ傾く
     const fwdAcc = pl.ax * cos + pl.ay * sin;
     const sideAcc = -pl.ax * sin + pl.ay * cos;
-    let lean = j.lean + clampN(fwdAcc * 0.05, -BRACE.leanBackMax, 0.32);
+    // ブロックの跳びは上体を起こしたまま（踏み込みで止まる勢いでも前へ倒れない）
+    let lean = j.lean + (pl.blockJump ? 0 : clampN(fwdAcc * 0.05, -BRACE.leanBackMax, 0.32));
     let roll = clampN(sideAcc * 0.035, -0.2, 0.2);
     // レシーブ・ディグ：横に来たボールには、ボールの側の肩を下げて腕の面をボールへ向ける
     const c = pl.contact;
