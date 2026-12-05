@@ -28,6 +28,10 @@ const BRACE = { kneePerAcc: 0.028, kneeMax: 0.45, leanBackMax: 0.12 };
 /** 足の運びの効き（床に足を止めておく形）を入れたり外したりする速さ（1秒あたり） */
 const GAIT_RATE = 12;
 
+/** 踏み込み（踏み切りの前の沈み）で上体を前に倒す上限 */
+const PREP_LEAN_MAX = 0.45;
+const smooth01 = (k: number) => { const c = Math.min(1, Math.max(0, k)); return c * c * (3 - 2 * c); };
+
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export const clampN = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -102,7 +106,9 @@ export class Motion {
     const fwdAcc = pl.ax * cos + pl.ay * sin;
     const sideAcc = -pl.ax * sin + pl.ay * cos;
     // ブロックの跳びは上体を起こしたまま（踏み込みで止まる勢いでも前へ倒れない）
-    let lean = j.lean + (pl.blockJump ? 0 : clampN(fwdAcc * 0.05, -BRACE.leanBackMax, 0.32));
+    // フローターの踏み込みは小さな一歩なので、ほとんど倒れない
+    const accLean = pl.blockJump ? 0 : (pl.pose === 'toss' || pl.pose === 'serve') ? 0.3 : 1;
+    let lean = j.lean + accLean * clampN(fwdAcc * 0.05, -BRACE.leanBackMax, 0.32);
     let roll = clampN(sideAcc * 0.035, -0.2, 0.2);
     // レシーブ・ディグ：横に来たボールには、ボールの側の肩を下げて腕の面をボールへ向ける
     const c = pl.contact;
@@ -135,7 +141,14 @@ export class Motion {
       twist = clampN(rel * 0.3, -0.45, 0.45);
     }
     // スパイク・フェイント：振りかぶりで打つ腕の側の肩を引き、打って前へ出す
-    if (pl.pose === 'spike' || pl.pose === 'tip') twist = twist * 0.3 + spikeForm(pl.pose, pl.poseT)[5] * (pl.left ? -1 : 1);
+    if ((pl.pose === 'spike' || pl.pose === 'tip') && pl.serveKind !== 'jumpFloat') twist = twist * 0.3 + spikeForm(pl.pose, pl.poseT)[5] * (pl.left ? -1 : 1);
+    // フローター（跳ぶ・跳ばない）：打つ腕の側の肩を引いて構え、打つ時に前へ出す（振り抜かないので小さく）
+    if (pl.pose === 'serve' || (pl.pose === 'spike' && pl.serveKind === 'jumpFloat')) {
+      const h = pl.poseHit ?? 0.7;
+      twist = (pl.poseT < h ? -0.3 * (1 - smooth01((pl.poseT / h - 0.7) / 0.3)) : 0.1) * (pl.left ? -1 : 1);
+    }
+    // 踏み込み（踏み切りの前）は、前へ倒れすぎない
+    if (pl.jumpPhase === 'prep') lean = Math.min(lean, PREP_LEAN_MAX);
     const running = pl.speed > 0.5 && grounded;
     const runAmt = running ? Math.min(1.2, pl.speed / 4.5) : 0;
 

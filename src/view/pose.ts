@@ -230,6 +230,46 @@ export function setForm(t: number, hit: number, back: boolean): { arm: number; e
   };
 }
 
+/**
+ * サーブの腕
+ *   toss：トスを上げる手（打たない腕）を伸ばしきる角度。spike はスパイクサーブ（高く上げる）
+ *   cock：フローターの構え（打つ腕を耳の横に引き上げ、肘を曲げる）
+ *   hit：打つ瞬間（腕を伸ばす）。swing：触る前の、振り出しに使う割合（触るまでの時間に対して）
+ *   stop：フローターは打った所で腕を止める（振り抜かない）。止めた後の腕の角度と肘
+ */
+export const SERVE_FORM = {
+  toss: PI * 0.85, tossSpike: PI * 0.97,
+  cock: PI * 1.12, cockElbow: 1.6,
+  hit: PI * 0.92, hitElbow: 0.05,
+  swing: 0.3,
+  stop: { arm: PI * 0.8, elbow: 0.15 },
+};
+
+/** フローターの打つ形：[打つ腕, 打たない腕, 打つ腕の肘, 打たない腕の肘]。t：動作の進み具合、hit：触る瞬間 */
+export function floatForm(t: number, hit: number): [number, number, number, number] {
+  const F = SERVE_FORM;
+  const h = Math.min(0.95, Math.max(0.05, hit));
+  const toss = mix(F.toss, PI * 0.25, smooth(t / h));  // トスを上げた手は、打つまでに下ろす
+  if (t < h) {
+    const k = (t / h - (1 - F.swing)) / F.swing;
+    if (k <= 0) return [F.cock, toss, F.cockElbow, 0.15];
+    const e = smooth(k);
+    return [mix(F.cock, F.hit, e), toss, mix(F.cockElbow, F.hitElbow, e), 0.3];
+  }
+  // 打った所で止める（振り抜かない）
+  const k = smooth((t - h) / (1 - h));
+  return [mix(F.hit, F.stop.arm, k), PI * 0.25, mix(F.hitElbow, F.stop.elbow, k), 0.3];
+}
+
+/** サーブのトス：[打つ腕, 打たない腕, 打つ腕の肘, 打たない腕の肘] */
+export function serveToss(kind: PlayerFrame['serveKind'], t: number): [number, number, number, number] {
+  const F = SERVE_FORM, up = smooth(t / 0.5);
+  if (kind === 'float') return [mix(PI * 0.4, F.cock, smooth(t / 0.7)), mix(PI * 0.4, F.toss, up), mix(0.5, F.cockElbow, smooth(t / 0.7)), 0.1];
+  // ジャンプ系：トスを上げて、助走に向けて腕を下ろす（スパイクサーブは高く上げる）
+  const top = kind === 'spike' ? F.tossSpike : F.toss;
+  return [PI * 0.2, mix(PI * 0.4, top, up), 0.4, 0.1];
+}
+
 /** 片足踏み切りで引き上げる脚の形 */
 const ONE_FOOT_KNEE = { thigh: 1.45, knee: 1.75 };
 /** 踏み切り前に腕を後ろへ引いた角度 */
@@ -245,12 +285,16 @@ export function armAngles(pl: PlayerFrame): [number, number] | undefined {
   switch (pl.pose) {
     case 'spike':
     case 'tip': {
+      // ジャンプフローターは、跳んでもフローターと同じ腕（打った所で止める）
+      if (pl.serveKind === 'jumpFloat') { const f = floatForm(t, pl.poseHit ?? 0.6); return [f[0], f[1]]; }
       const f = spikeForm(pl.pose, t);
       return [f[0], f[1]];
     }
-    case 'toss':
-      // サーブトス：奥の手（ボールを持つ手）で上へ放り上げる
-      return [PI * 0.2, PI * (0.5 + 0.45 * smooth(t / 0.5))];
+    case 'toss': {
+      // サーブトス：奥の手（ボールを持つ手）で上へ放り上げる。フローターは打つ腕を耳の横に引き上げて構える
+      const f = serveToss(pl.serveKind, t);
+      return [f[0], f[1]];
+    }
     case 'block':
       return [PI * 0.97, PI * 0.97];
     case 'set': {
@@ -260,8 +304,10 @@ export function armAngles(pl: PlayerFrame): [number, number] | undefined {
     case 'dump':
       // ツーアタック：トスの構えから、手前の手だけを伸ばして押し込む
       return t < 0.5 ? [PI * 0.85, PI * 0.85] : [PI * 0.95, PI * 0.6];
-    case 'serve':
-      return t < 0.5 ? [PI * 0.4, PI * 0.9] : [PI * (1.2 - 0.5 * (t - 0.5) * 2), PI * 0.5];
+    case 'serve': {
+      const f = floatForm(t, pl.poseHit ?? 0.7);
+      return [f[0], f[1]];
+    }
     case 'receive':
     case 'dig':
     case 'cover': {
@@ -334,7 +380,7 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
       const out = k > 0.75 ? smooth((k - 0.75) / 0.25) : 0;
       const f = fold * (1 - out);
       leg = { thigh: mix(st.thigh, tk.thigh, f), knee: mix(st.knee, tk.knee, f), lean: tk.lean };
-      if (pl.pose === 'spike' || pl.pose === 'tip') leg.lean += spikeForm(pl.pose, pl.poseT)[4];
+      if ((pl.pose === 'spike' || pl.pose === 'tip') && pl.serveKind !== 'jumpFloat') leg.lean += spikeForm(pl.pose, pl.poseT)[4];
       if (!arms) arms = [PI * 0.8, PI * 0.8];
     } else {
       // 着地：膝でつぶれるように一気に沈み、ゆっくり戻る。腕は前へ出して釣り合いを取る
@@ -413,12 +459,15 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
 export function elbowAngles(pl: PlayerFrame): [number, number] {
   const t = pl.poseT;
   switch (pl.pose) {
-    case 'spike': case 'tip': { const f = spikeForm(pl.pose, t); return [f[2], f[3]]; }
-    case 'toss': return [0.4, 0.15];
+    case 'spike': case 'tip': {
+      if (pl.serveKind === 'jumpFloat') { const f = floatForm(t, pl.poseHit ?? 0.6); return [f[2], f[3]]; }
+      const f = spikeForm(pl.pose, t); return [f[2], f[3]];
+    }
+    case 'toss': { const f = serveToss(pl.serveKind, t); return [f[2], f[3]]; }
     case 'block': return [0.06, 0.06];
     case 'set': { const e = setForm(t, pl.poseHit ?? 0.6, !!pl.setBack).elbow; return [e, e]; }  // 額の前で肘を曲げて受け、伸ばして押し出す
     case 'dump': return t < 0.5 ? [1.35, 1.35] : [0.3, 0.8];
-    case 'serve': return t < 0.5 ? [0.3, 0.2] : [0.15, 0.3];
+    case 'serve': { const f = floatForm(t, pl.poseHit ?? 0.7); return [f[2], f[3]]; }
     case 'receive': case 'dig': case 'cover': {
       if (!pl.bump) return [0.04, 0.04];
       const e = bumpForm(pl.bump, t, pl.poseHit ?? 0.6).elbow;

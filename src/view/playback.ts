@@ -5,7 +5,7 @@
 import { RECORD } from '../sim/constants';
 import { runDistAt, runProfile, runSpeedAt, type RunProfile } from '../sim/runCap';
 import { ROLL, rollPath, type RollBounds } from './ballRoll';
-import type { ActionType, BallSegment, RallyEvent, RallyRecord, Role, TeamId, Vec2, Vec3 } from '../sim/types';
+import type { ActionType, BallSegment, RallyEvent, RallyRecord, Role, ServeType, TeamId, Vec2, Vec3 } from '../sim/types';
 
 export type Pose = 'ready' | 'serve' | 'toss' | 'receive' | 'set' | 'spike' | 'block' | 'tip' | 'dig' | 'cover' | 'dive' | 'dump';
 
@@ -80,6 +80,8 @@ export interface PlayerFrame {
   blockJump?: boolean;
   /** 左利き（打つ腕が左。描画で腕の左右を入れ替える） */
   left?: boolean;
+  /** サーブの種類（サーブのトス・打つ動作の間）。フローターとジャンプ系で腕の振りを変える */
+  serveKind?: ServeType;
   contact?: Contact;
   /** 動作のために向く点（世界座標）。なければ移動の方向かボールの方を向く */
   faceTo?: Vec2;
@@ -114,6 +116,11 @@ export const SPLIT = { before: 0.2, dur: 0.3, h: 0.07, moving: 1.0 };
  *   dist：走り込みの速さ fullSpeed m/秒の時に滑る距離（m）、dur：滑る時間（秒）
  */
 export const SLIDE = { dist: 0.6, fullSpeed: 5, dur: 0.35 };
+/**
+ * フローターサーブ：記録の位置でトスを上げ、一歩踏み込んで打つ（描画だけ。打つ時刻・ボールの位置は記録どおり）
+ *   step：踏み込む距離（m）。from：トスからこの秒数後に踏み込み始める
+ */
+export const FLOAT_STEP = { step: 0.25, from: 0.1 };
 export const JUMP_PREP = 0.32;
 export const JUMP_LAND = 0.35;
 
@@ -261,6 +268,7 @@ export class Playback {
       cur.set(e.playerId, seg);
     }
     this.serveDrift(rec);
+    this.floatStep();
     this.blockWalls();
   }
 
@@ -285,6 +293,23 @@ export class Playback {
         { x, y: cy + fx * side(-1), z: a.pos.z },
       ]);
     }
+  }
+
+  /** フローターサーブの踏み込み（FLOAT_STEP）：トスを上げてから一歩踏み込み、ボールの下へ入って打つ */
+  private floatStep() {
+    const sv = this.allActions.find(a => a.action === 'serve');
+    if (!sv || sv.info?.serveType !== 'float') return;
+    const toss = this.allActions.find(a => a.action === 'toss' && a.playerId === sv.playerId);
+    const segs = this.moves.get(sv.playerId)!;
+    if (!toss || segs.some(m => m.t < sv.t)) return;
+    const at = this.place.get(sv.playerId)!;
+    const fx = sv.team === 'A' ? 1 : -1;
+    const to = { x: at.x + fx * FLOAT_STEP.step, y: at.y };
+    const t0 = toss.t + FLOAT_STEP.from, t1 = sv.t - 0.05;
+    const seg: MoveSeg = { t: t0, from: at, to, dur: Math.max(0.1, t1 - t0), kind: 'run' };
+    segs.unshift(seg);
+    // 次の移動は、踏み込んだ先から始める
+    if (segs[1]) segs[1].from = segAt(seg, segs[1].t);
   }
 
   /** ジャンプサーブの空中の流れを、移動として足す（SERVE_AIR） */
@@ -399,6 +424,7 @@ export class Playback {
       let bump: PlayerFrame['bump'];
       let fall: PlayerFrame['fall'];
       let setBack = false;
+      let serveKind: ServeType | undefined;
       for (const a of this.actions.get(id)!) {
         // ジャンプ系のサーブは、スパイクと同じ腕振りで打つ
         const jumpServe = a.action === 'serve' && !!a.info?.serveType && a.info.serveType !== 'float';
@@ -424,6 +450,7 @@ export class Playback {
           if (t > end && t <= end + BLOCK_VIEW.turn) quickTurn = true;
         }
         if (t >= start && t <= end) {
+          if (a.action === 'serve' || a.action === 'toss') serveKind = a.info?.serveType;
           pose = dive ? 'dive' : w.pose;
           poseT = (t - start) / (end - start);
           faceTo = this.faceTarget(a);
@@ -469,7 +496,7 @@ export class Playback {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
         ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
         x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
-        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(setBack ? { setBack } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(blockJump && jumpPhase !== 'none' ? { blockJump } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
+        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(setBack ? { setBack } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(blockJump && jumpPhase !== 'none' ? { blockJump } : {}), ...(serveKind ? { serveKind } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
       };
     });
 
