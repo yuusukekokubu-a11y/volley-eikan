@@ -11,7 +11,7 @@
 // 判断を良くする特能は「その判断の場面（serveAim / setChoice / blockRead など）で能力が上がる」形で書く。
 
 import type { AbilityKey } from './ability';
-import { TRAIT_EXTRA } from './constants';
+import { JUMP_SET, TRAIT_EXTRA } from './constants';
 import type { Player, PostureKind, Role } from './types';
 
 /** 上下する値は固定の5段階（赤は同じ段階のマイナス） */
@@ -424,4 +424,13 @@ export function traitExtra(p: Player): { fatigueMul: number; attackMissSide?: 'o
  */
 export function recoverFactor(_p: Player, _kind: PostureKind): number {
   return 1;
+}
+
+/**
+ * ジャンプトスができるテクニックの基準と、相手ブロッカーの動き出しの遅れ（秒）。
+ * 「ジャンプトス◯」（基準に届かなくてもできる・恩恵が少し大きい）「ジャンプトス◎」（恩恵がさらに大きい）を入れる時の入り口。
+ * 今はどの特能も効かせていないので、いつも定数のまま
+ */
+export function jumpSetAbility(_p: Player): { techMin: number; blockDelay: number } {
+  return { techMin: JUMP_SET.techMin, blockDelay: JUMP_SET.blockDelay };
 }

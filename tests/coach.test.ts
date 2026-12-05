@@ -29,7 +29,7 @@ describe('相手チームの采配（交代だけ）', () => {
     const B = makeTeam(2, 'B', 'male', 50);
     const tired = B.rotation.find(x => x.role === 'OH')!.player.id;
     const g = new SetGame({
-      gender: 'male', seed: 9, serving: 'A', fatigue: { [tired]: 0.6 },
+      gender: 'male', seed: 1, serving: 'A', fatigue: { [tired]: 0.6 },
       teams: { A: makeTeam(1, 'A', 'male', 60), B }, bench: { A: makeBench(1, 'A', 'male', 60), B: makeBench(2, 'B', 'male', 50) },
     });
     g.next();

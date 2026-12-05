@@ -12,11 +12,11 @@ import {
   sideSpeed, standingReachCm, type AbilityKey,
 } from './ability';
 import {
-  APPROACH, ATTACK, BLOCK, RECOVER, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
+  APPROACH, ATTACK, BLOCK, RECOVER, JUMP_SET, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
   MAX_CONTACTS, CHASE, PASS, RECEIVE_FORMATION, SERVE, SERVE_RUN, SET, SET_TARGET, SERVE_CHOICE, STYLE, TACTIC_FIT, TIMING, TRAIT_EXTRA, BACK_ATTACK, DUMP, REBOUND, BROAD, DEFENSE_RETURN, LIBERO, DIG,
 } from './constants';
 import { Rng } from './rng';
-import { canDo, hasTrait, recoverFactor, styleOf, traitDelta, traitExtra, type Scene } from './traits';
+import { canDo, hasTrait, jumpSetAbility, recoverFactor, styleOf, traitDelta, traitExtra, type Scene } from './traits';
 import type {
   ActionInfo, ActionType, BallKind, BallSegment, Player, PlayerPlacement, PointReason, RallyEvent,
   PostureKind, RallyInput, RallyRecord, Role, ServeType, SetType, TeamId, Vec2, Vec3,
@@ -93,6 +93,8 @@ interface SetBall {
   contactCm: number;
   /** 空中のどの段階で触ったか（0〜1、頂点は0.5） */
   airPhase: number;
+  /** ジャンプトス：相手ブロッカーの動き出しの遅れ（秒） */
+  blockDelay?: number;
   /** トスを上げた選手（配球バレ：相手ブロッカーの読みに効く） */
   tosser?: CourtPlayer;
   /** 打つコース（サイドから打つ時だけ） */
@@ -1152,7 +1154,11 @@ class RallySim {
       return this.approachPlan(o.c, o.type, o.lane, bu.t, bu.t + fl, o.c.p.id === bu.firstToucher ? bu.tPass + 0.1 : -Infinity);
     };
     // 体勢を立て直していて助走が間に合う選手にだけ上げる。誰も間に合わなければ、立っている選手への高いトス
-    let usable = options.filter(o => planOf(o).late <= SET.maxLate);
+    // 立ち直ってから踏み切るまでに、最低でも踏み込みの時間（SET.minPrep）が要る
+    let usable = options.filter(o => {
+      const pl = planOf(o);
+      return pl.late <= SET.maxLate && this.ready(o.c) <= pl.tTakeNom + pl.late - SET.minPrep;
+    });
     if (!usable.length) usable = options.filter(o => o.type === 'high' && this.ready(o.c) <= bu.t);
     if (!usable.length) usable = options;
     const choice = this.rng.weighted(usable.map(o => {
@@ -1207,6 +1213,14 @@ class RallySim {
       return this.point(opp, 'receiveError', bu.t + 1.0, tosser.p.id);
     }
 
+    // ジャンプトス：テクニックが基準以上のセッターが、良い返球の時に跳んで上げる。
+    // 落下点に着いて体勢が整っている時だけ。跳んだ後は着地の体勢になり、カバーに入るのが少し遅れる
+    const js = useSetter && !underhand ? jumpSetAbility(tosser.p) : undefined;
+    const tJs = bu.t - JUMP_SET.rise;
+    const mv = this.track.get(tosser.p.id);
+    const jumpSet = !!js && bu.offset <= JUMP_SET.maxOffset && this.ab(tosser, 'technique', ['set']) >= js.techMin
+      && (!mv || mv.t0 + mv.dur <= tJs + 1e-6) && this.ready(tosser) <= tJs && this.rng.chance(JUMP_SET.rate);
+
     const attacker = choice.c;
     const setType = choice.type;
     const ang = this.rng.range(0, Math.PI * 2);
@@ -1234,11 +1248,23 @@ class RallySim {
     const jumpM = (jumpHeightCm(this.eff(attacker, 'jump')) / 100) * (APPROACH.standingRatio + (1 - APPROACH.standingRatio) * plan.q);
     const contact = this.contactAt(attacker, tTake, jumpM, tHit);
     const hitZ = contact.cm / 100;
-    this.act(tosser, bu.t, 'set', bu.at, underhand ? LIBERO.underhandZ : setZ, { setType, secondary: !useSetter, ...(underhand ? { underhand } : {}) });
+    const tossZ = underhand ? LIBERO.underhandZ : setZ + (jumpSet ? JUMP_SET.heightM : 0);
+    this.act(tosser, bu.t, 'set', bu.at, tossZ, { setType, secondary: !useSetter, ...(underhand ? { underhand } : {}), ...(jumpSet ? { jumpSet } : {}) });
     // 記録の立ち位置：ボールは額の上の少し前なので、体はトスを上げる向きと反対へ少し下がる
     {
       const dl = Math.hypot(hit.u - bu.at.u, hit.v - bu.at.v) || 1;
       this.restand(tosser, { u: bu.at.u - ((hit.u - bu.at.u) / dl) * RECORD.setBehind, v: bu.at.v - ((hit.v - bu.at.v) / dl) * RECORD.setBehind }, bu.t);
+    }
+    if (jumpSet) {
+      this.jump(tosser, tJs, JUMP_SET.dur, JUMP_SET.heightM);
+      // 記録：跳んだ分だけ高い所で触る（時刻は変えず、高さだけ直す）
+      const last = this.ball[this.ball.length - 1];
+      if (last && Math.abs(last.t1 - bu.t) < 1e-3) {
+        this.ball.pop();
+        this.ballPos = last.from;
+        this.ballT = last.t0;
+        this.ballTo(this.world(team, bu.at, tossZ), bu.t, last.kind, bu.apex);
+      }
     }
     this.ballTo(this.world(team, hit, hitZ), tHit, 'set', Math.max(hitZ, this.hitCm(attacker) / 100) + TIMING.setApexAbove[setType] + (useSetter ? 0 : 0.5));
 
@@ -1264,6 +1290,7 @@ class RallySim {
     const sb: SetBall = {
       team, attacker, setType, hit, tSet: bu.t, tHit, setError, secondary: !useSetter,
       tTake, jumpM, miss, contactCm: contact.cm, airPhase: contact.phase, tosser,
+      ...(jumpSet ? { blockDelay: js!.blockDelay } : {}),
     };
 
     // 打てないトス、または踏み切りのタイミングが大きく外れて空中で合わせられない時：跳ばずにつなぎで返す
@@ -1682,7 +1709,8 @@ class RallySim {
       const dedicated = this.input.teams[def].tactics.block === 'dedicate' && this.aceOf(sb.team) === sb.attacker ? BLOCK_BASE_V.dedicate.aceReact : 0;
       // バンチ：中央を見ているので、中央の攻撃への反応が早い
       const bunched = quick && this.input.teams[def].tactics.block === 'bunch' ? BLOCK_BASE_V.bunch.quickReact : 0;
-      const react = Math.max(0.05, readReaction(read) + (quick ? bsk.quickReact : bsk.sideReact) + dedicated + bunched);
+      // ジャンプトス：高い位置から早く出る・ツーアタックも警戒させるので、動き出しが遅れる
+      const react = Math.max(0.05, readReaction(read) + (quick ? bsk.quickReact : bsk.sideReact) + dedicated + bunched) + (sb.blockDelay ?? 0);
       // 動き出し：トスを読んだ後。体勢を崩していれば立て直してから
       const tStart = Math.max(sb.tSet + react, this.ready(c));
       // 読み→横移動→踏み切り（跳び上がるまでの時間）が、トスが上がってから打つまでに収まるか

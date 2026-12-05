@@ -220,6 +220,8 @@ export interface ActionInfo {
   secondary?: boolean;
   /** アンダーハンドで上げたトス（リベロがフロントゾーンで上げる時） */
   underhand?: boolean;
+  /** ジャンプトス */
+  jumpSet?: boolean;
   /** 相手の返球を直接打った（ダイレクト） */
   direct?: boolean;
   /** 乱れてコートの外へ飛んだボールを、走って追いかけて触った */

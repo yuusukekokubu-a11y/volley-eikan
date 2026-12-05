@@ -2,6 +2,7 @@
 //   npx tsx scripts/balance-check.ts [セット数（既定 300）]
 // サイドアウト率・1ラリーの打数・攻撃の決定率（サーブレシーブから／切り返し）・ブロック・トスの種類・
 // 追いかけて追いついた割合・体勢（飛び込み・崩れたレシーブ）の回数など
+import { JUMP_SET } from '../src/sim/constants';
 import { SetGame } from '../src/sim/match';
 import { makeBench, makeTeam } from '../src/sim/sample';
 import type { RallyEvent, RallyRecord } from '../src/sim/types';
@@ -45,9 +46,22 @@ for (const g of ['male', 'female'] as const) {
       else if (last && rec.reason === 'blockKill' && rec.winner !== t) res = 'blk';
       addAtk('全体', res);
       addAtk(kind, res);
+      {
+        const ps = acts.filter(x => x.t < e.t && x.action === 'set').pop();
+        const pass = ps && acts.filter(x => x.t < ps.t).pop();
+        if (ps?.info?.jumpSet) addAtk('ジャンプトスから', res);
+        else if (ps && !ps.info?.secondary && !ps.info?.underhand && pass && (pass.info?.offset ?? 99) <= JUMP_SET.maxOffset) addAtk('良い返球から・ジャンプトス以外', res);
+      }
       if (e.action === 'spike' || e.action === 'tip') {
         const nb = e.info?.blockers?.length ?? 0;
         inc(`blockers${Math.min(nb, 3)}`);
+        const prevSet = acts.filter(x => x.t < e.t && x.action === 'set').pop();
+        if (prevSet?.info?.jumpSet) { inc(`jsBlockers${Math.min(nb, 3)}`); inc('jsSpikes'); }
+        else if (prevSet && !prevSet.info?.secondary && !prevSet.info?.underhand) {
+          // 比べる相手：ジャンプトスでない、良い返球（ずれ JUMP_SET.maxOffset 以下）からのセッターのトス
+          const pass = acts.filter(x => x.t < prevSet.t).pop();
+          if (pass && (pass.info?.offset ?? 99) <= JUMP_SET.maxOffset) { inc(`goodBlockers${Math.min(nb, 3)}`); inc('goodSpikes'); }
+        }
         inc('spikes');
       }
     });
@@ -56,6 +70,8 @@ for (const g of ['male', 'female'] as const) {
         inc('sets');
         if (a.info?.secondary) inc('secondary');
         if (a.info?.setType) inc(`type_${a.info.setType}`);
+        if (a.info?.jumpSet) inc('jumpSet');
+        if (!a.info?.secondary && !a.info?.underhand) inc('setterSets');
       }
       if (a.action === 'freeball') inc('freeball');
       if ((a.action === 'receive' || a.action === 'dig') && a.info?.offset === 99 && !a.info?.chase) inc('passFail');
@@ -88,6 +104,8 @@ for (const g of ['male', 'female'] as const) {
   console.log(`ブロックの枚数（スパイク・フェイント1本あたり）0枚 ${pct(c.blockers0 ?? 0, c.spikes)}　1枚 ${pct(c.blockers1 ?? 0, c.spikes)}　2枚 ${pct(c.blockers2 ?? 0, c.spikes)}　3枚 ${pct(c.blockers3 ?? 0, c.spikes)}`);
   const types = ['quick', 'timeDiff', 'fast', 'high', 'back', 'broad'].map(t => `${t} ${pct(c[`type_${t}`] ?? 0, c.sets)}`).join('　');
   console.log(`トス ${c.sets}本　二段トス ${pct(c.secondary ?? 0, c.sets)}　${types}`);
+  if (c.jsSpikes) console.log(`ジャンプトス ${pct(c.jumpSet ?? 0, c.sets)}（セッターのトスの ${pct(c.jumpSet ?? 0, c.setterSets)}）　ジャンプトスからの攻撃のブロック 0枚 ${pct(c.jsBlockers0 ?? 0, c.jsSpikes)}　1枚 ${pct(c.jsBlockers1 ?? 0, c.jsSpikes)}　2枚 ${pct(c.jsBlockers2 ?? 0, c.jsSpikes)}　3枚 ${pct(c.jsBlockers3 ?? 0, c.jsSpikes)}`);
+  if (c.goodSpikes) console.log(`（比べる相手：良い返球からの、ジャンプトスでないトスからの攻撃のブロック 0枚 ${pct(c.goodBlockers0 ?? 0, c.goodSpikes)}　1枚 ${pct(c.goodBlockers1 ?? 0, c.goodSpikes)}　2枚 ${pct(c.goodBlockers2 ?? 0, c.goodSpikes)}　3枚 ${pct(c.goodBlockers3 ?? 0, c.goodSpikes)}）`);
   console.log(`打てずに返した（つなぎ）${avg(c.freeball ?? 0, R)}本/ラリー　ディグ ${avg(c.digs ?? 0, R)}本/ラリー`);
   const chaseOpp = (c.passFail ?? 0) + (c.blockOutPoint ?? 0) + (c.chaseBlock ?? 0);
   console.log(`追いかけて追いついた ${pct(c.chase ?? 0, chaseOpp)}（${c.chase ?? 0}/${chaseOpp}。はじいたボール・ブロックアウト）`);
