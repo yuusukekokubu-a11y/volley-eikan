@@ -172,6 +172,20 @@ export function bumpForm(kind: 'push' | 'absorb' | 'lift', t: number, hit: numbe
  */
 export const DIVE_FORM = { fall: 0.35, flat: 0.12, getUp: 0.55, kneel: { thigh: 0.5, knee: 1.0 } };
 
+/**
+ * 飛び込みの形
+ *   step：倒れ込む途中で、前の脚を大きく踏み出す量（太もも・膝）。back：後ろの脚で蹴り出す量
+ *   reach：手を伸ばす腕の角度（構え → 伸ばしきり）
+ */
+export const DIVE_SHAPE = { step: { thigh: 0.75, knee: -0.2 }, back: { thigh: -0.6, knee: 0.1 }, reach: [PI * 0.35, PI * 0.62] as const };
+
+/**
+ * 全力の走り（速さ from〜to m/秒で、ふつうの走りから全力の走りへ切り替わる）
+ *   arm：腕の振りの大きさ、elbow：肘の曲げ、lean：前傾を足す量
+ */
+export const SPRINT_FORM = { from: 3.5, to: 5.5, arm: 1.25, elbow: 1.55, lean: 0.12 };
+const sprintOf = (speed: number) => smooth((speed - SPRINT_FORM.from) / (SPRINT_FORM.to - SPRINT_FORM.from));
+
 /** 倒れ具合 0（立っている）〜1（床に伏せている）。t：触ってからの時間（触る前は負）、len：触ってから立ち直るまで */
 export function diveDown(t: number, len: number): number {
   const F = DIVE_FORM;
@@ -253,8 +267,12 @@ export function armAngles(pl: PlayerFrame): [number, number] | undefined {
       const a = bumpForm(pl.bump, t, pl.poseHit ?? 0.6).arm;
       return [a, a];
     }
-    case 'dive':
-      return [PI * 0.55, PI * 0.55];
+    case 'dive': {
+      // 手を伸ばして飛び込む：倒れ込む前から腕を前へ伸ばしていく
+      const down = pl.fall ? diveDown(pl.fall.t, pl.fall.len) : smooth(t / 0.45);
+      const a = mix(DIVE_SHAPE.reach[0], DIVE_SHAPE.reach[1], smooth(down * 1.6));
+      return [a, a];
+    }
     default:
       return undefined;
   }
@@ -280,6 +298,12 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
     thighF = thighN - 0.25;
     kneeF = kneeN + 0.2;
     lean = mix(LEG_POSES.receive.lean, leg.lean, down);
+    // 倒れ込む途中（触る前）は、前の脚を大きく踏み出し、後ろの脚で蹴り出す
+    if (!pl.fall || pl.fall.t < DIVE_FORM.flat) {
+      const st = Math.sin(PI * Math.min(1, down));
+      thighN += DIVE_SHAPE.step.thigh * st; kneeN += DIVE_SHAPE.step.knee * st;
+      thighF += DIVE_SHAPE.back.thigh * st; kneeF += DIVE_SHAPE.back.knee * st;
+    }
     // 起き上がる途中は、膝をついてから立つ（膝を深く曲げる）
     if (pl.fall && pl.fall.t > DIVE_FORM.flat) {
       const kneel = Math.sin(PI * down);
@@ -341,6 +365,9 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
     kneeN = 0.45 + 1.1 * a * Math.max(0, -Math.cos(runPhase + 0.4));
     kneeF = 0.45 + 1.1 * a * Math.max(0, Math.cos(runPhase + 0.4));
     lean = 0.15 + 0.2 * a;
+    // 全力の走り：腕を大きく振り、前に倒れて走る
+    const sprint = pl.stance && pl.speed < 3 ? 0 : sprintOf(pl.speed);
+    lean += SPRINT_FORM.lean * sprint;
     if (pl.stance && pl.speed < 3) {
       // 構えたままの小さな移動（横歩き・後ろ歩き）：腰を落としたまま、脚の振りは小さく
       const sp = STANCE_POSES[pl.stance];
@@ -349,7 +376,8 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
       lean = sp.lean;
     }
     if (!arms) {
-      const swing: [number, number] = [PI * 0.1 - 0.7 * a * s, PI * 0.1 + 0.7 * a * s];
+      const amp = mix(0.7, SPRINT_FORM.arm, sprint) * a;
+      const swing: [number, number] = [PI * 0.1 - amp * s, PI * 0.1 + amp * s];
       if (pl.moveKind === 'approach') {
         // 助走の後半は、踏み切りに向けて両腕を後ろへ大きく引く
         const back = smooth((pl.moveT - 0.55) / 0.45);
@@ -391,14 +419,14 @@ export function elbowAngles(pl: PlayerFrame): [number, number] {
       const e = bumpForm(pl.bump, t, pl.poseHit ?? 0.6).elbow;
       return [e, e];
     }
-    case 'dive': return [0.04, 0.04];
+    case 'dive': return [0.04, 0.04];  // 手を伸ばしきる
   }
   if (pl.stance && pl.speed < 3 && pl.jumpPhase === 'none') { const e = STANCE_POSES[pl.stance].elbows; return [e, e]; }
   if (pl.jumpPhase === 'prep') return [0.15, 0.15];
   if (pl.jumpPhase === 'air') return [0.5, 0.5];
   if (pl.speed > 0.5) {
     const a = Math.min(1, pl.speed / 3);
-    const bend = 0.35 + 1.0 * a;
+    const bend = mix(0.35 + 1.0 * a, SPRINT_FORM.elbow, sprintOf(pl.speed));
     if (pl.moveKind === 'approach') {
       const back = smooth((pl.moveT - 0.55) / 0.45);
       return [mix(bend, 0.15, back), mix(bend, 0.15, back)];

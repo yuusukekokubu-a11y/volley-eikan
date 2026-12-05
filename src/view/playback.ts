@@ -13,7 +13,7 @@ export type Pose = 'ready' | 'serve' | 'toss' | 'receive' | 'set' | 'spike' | 'b
 export type JumpPhase = 'none' | 'prep' | 'air' | 'land';
 
 /** 移動の種類：普通の移動／スパイクの助走（踏み切りに着く）／飛びつきの走り込み（触る時刻まで走る）／空中で流れる（ジャンプサーブ） */
-export type MoveKind = 'none' | 'run' | 'approach' | 'dive' | 'air';
+export type MoveKind = 'none' | 'run' | 'approach' | 'dive' | 'air' | 'slide';
 
 /**
  * ジャンプサーブの空中の流れ（見た目だけ。試合の計算は変えない）。
@@ -107,6 +107,11 @@ export const STANCE = { netDist: 2.0 };
 export const SPLIT = { before: 0.2, dur: 0.3, h: 0.07, moving: 1.0 };
 
 /** 踏み込み・着地の時間（秒） */
+/**
+ * 飛び込んだ後、床を滑る（描画だけ。触る時刻・位置は記録どおり）
+ *   dist：走り込みの速さ fullSpeed m/秒の時に滑る距離（m）、dur：滑る時間（秒）
+ */
+export const SLIDE = { dist: 0.6, fullSpeed: 5, dur: 0.35 };
 export const JUMP_PREP = 0.32;
 export const JUMP_LAND = 0.35;
 
@@ -194,8 +199,38 @@ export class Playback {
     // 移動は、前の移動の途中からでも次の移動に切り替わる
     const cur = new Map<string, MoveSeg>();
     for (const pl of rec.placements) cur.set(pl.playerId, { t: 0, from: pl.pos, to: pl.pos, dur: 0, kind: 'run' });
+    // 飛び込んだ後に床を滑る：走り込んだ勢いのまま、触った所から前へ少し流れる。
+    // 立ち直った後に記録の移動で動き出す選手だけ（滑った所から歩き出す。次に触る位置は記録どおり）
+    const slides: { id: string; t: number }[] = [];
+    if (rec.events.some(e => e.type === 'posture')) {
+      for (const [id, ps] of this.postures) {
+        for (const p of ps) {
+          if (p.kind !== 'dive') continue;
+          const nextMove = rec.events.find(x => x.type === 'move' && x.playerId === id && x.t >= p.t + SLIDE.dur);
+          const nextAct = this.actions.get(id)!.find(a => a.t > p.t + 1e-6);
+          if (nextMove && (!nextAct || nextAct.t > nextMove.t)) slides.push({ id, t: p.t });
+        }
+      }
+    }
+    const slideFlush = (id: string, upTo: number) => {
+      for (let i = 0; i < slides.length; i++) {
+        const sl = slides[i];
+        if (sl.id !== id || sl.t > upTo) continue;
+        slides.splice(i--, 1);
+        const prev = cur.get(id)!;
+        if (prev.kind !== 'dive' || prev.dur <= 0 || Math.abs(prev.t + prev.dur - sl.t) > 0.05) continue;
+        const dx = prev.to.x - prev.from.x, dy = prev.to.y - prev.from.y, len = Math.hypot(dx, dy);
+        if (len < 0.3) continue;
+        const d = SLIDE.dist * Math.min(1, len / prev.dur / SLIDE.fullSpeed);
+        const from = segAt(prev, sl.t);
+        const seg: MoveSeg = { t: sl.t, from, to: { x: from.x + (dx / len) * d, y: from.y + (dy / len) * d }, dur: SLIDE.dur, kind: 'slide' };
+        this.moves.get(id)!.push(seg);
+        cur.set(id, seg);
+      }
+    };
     for (const e of rec.events) {
       if (e.type !== 'move') continue;
+      slideFlush(e.playerId, e.t);
       const prev = cur.get(e.playerId)!;
       const end = e.t + e.dur;
       // 踏み切りに着く移動は助走、飛びつきの時刻まで走る移動は走り込み
@@ -497,11 +532,13 @@ const smooth = (k: number) => {
  *   approach：踏み込むほど速くなる（減速しない）
  *   dive：加速したまま触る瞬間まで走り込む
  *   air：空中で同じ速さで流れる
+ *   slide：飛び込んだ後、床を滑って止まる
  */
 function progress(kind: MoveKind, k: number): number {
   if (kind === 'air') return k;
   if (kind === 'approach') return Math.pow(k, 1.7);
   if (kind === 'dive') return Math.pow(k, 1.35);
+  if (kind === 'slide') return 1 - (1 - k) * (1 - k);  // 勢いのまま滑り出し、床との摩擦で止まる
   // 走りの速さの付け方がない時（距離0など）の出だしと止まり
   return k * k * (3 - 2 * k);
 }
