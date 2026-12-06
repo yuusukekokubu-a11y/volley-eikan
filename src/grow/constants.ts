@@ -74,7 +74,8 @@ export const FIXED_EVENTS: FixedEvent[] = [
  * 合宿：夏（7月下旬）と冬（12月中旬）の年2回、days 日間。開催は自動（選ぶ場面はない）。日付は仮。
  * 合宿中は手札が練習カードだけになり（ほかのカードは練習カードに入れ替わる）、緑パネルはない。
  * 合宿の間は、練習の経験が expMul 倍、体力の減りが energyMul 倍。
- * 練習ごと（カード1枚ごと）に traitRolls 回、traitChance の確率で、ランダムな選手1人がその練習の種類に合った特能を覚える（1回の合宿で2〜3個が目安）
+ * 練習ごと（カード1枚ごと）に traitRolls 回、ランダムな選手1人とその練習の種類に合った特能を1つ選び、
+ * その特能の取りやすさの確率（TRAIT_EASE）で覚える
  */
 export const CAMP = {
   summer: { name: '夏合宿', start: { month: 7, day: 20 } },
@@ -83,7 +84,6 @@ export const CAMP = {
   expMul: 2,
   energyMul: 2,
   traitRolls: 3,
-  traitChance: 0.5,
 };
 
 /**
@@ -322,10 +322,41 @@ export const EVENT_AMOUNTS = {
   exp: 1.5,
   /** 能力が少し下がる（ランダムな1つ） */
   abilityDown: 2,
-  /** 特訓：成功のしやすさ（基本 ＋ 信頼1あたり）、信頼が上がる量 */
-  trainingBase: 0.3,
-  trainingPerTrust: 0.004,
+  /** 特訓：成功のしやすさは、特能の取りやすさの確率 ×（1 ＋ 信頼 × trainingPerTrust）（信頼0で×1、100で×2）。信頼が上がる量 */
+  trainingPerTrust: 0.01,
   trainingTrust: 5,
   /** 特訓で選べる選手の数 */
   trainingCandidates: 3, trainingTraits: 3,
+};
+
+/**
+ * 特能の取りやすさ（traitEase.ts）。chance：段階1〜5の確率（覚える機会が来た時に覚えられる確率）。
+ * tier：特能ごとの段階。青は測った効き方が大きいほど、赤は害が大きいほど取りにくい（付きにくい）。金特はいつも5。
+ * 一覧にないもの（緑・解禁型の一部・技巧派・力任せ・サボり屋）は defaultTier
+ */
+export const TRAIT_EASE = {
+  chance: [0.6, 0.4, 0.25, 0.12, 0.05],
+  defaultTier: 3,
+  tier: {
+    // 青：段階5（よく効く）
+    clutch: 5, stable: 5,
+    // 青：段階4
+    jumpFloatPro: 4, digger: 4, crossHit: 4, quickHit: 4,
+    // 青：段階3
+    allOut: 3, command: 3, softReceive: 3, straightHit: 3, reaction: 3, defenseCore: 3, oneTouch: 3,
+    pinchServer: 3, serveStreak: 3, killBlock: 3,
+    // 青：段階2
+    shakeOk: 2, tossMaster: 2, blockOutHit: 2, receiveMaster: 2, secondHit: 2, pancake: 2, setEye: 2, courseRead: 2,
+    // 青：段階1（効きがほとんど見えない）
+    spikeServePro: 1, handling: 1, combo: 1, secondSet: 1, feint: 1, backSetPro: 1, underToss: 1, timeDiff: 1,
+    badPassSet: 1, blockFollow: 1, tipPick: 1, direct: 1, weakSnipe: 1,
+    // 解禁：ジャンフロ◯・スパイクサーブ◯は◎・金への入り口。ほかは未測定のため既定（3）
+    jumpFloat: 2, spikeServe: 2,
+    // 赤：害が大きいほど付きにくい
+    backSetBad: 1, handlingBad: 1, badSetBad: 1, badPassBad: 1, suckedIn: 1, feintObvious: 1, blockOutWeak: 1,
+    setTell: 2, serveMiss: 2, repeatBad: 2, hardBad: 2, moody: 2,
+    serveTossBad: 3, serveReceiveBad: 3, shakeWeak: 3,
+    receiveBad: 4, fastSetBad: 4,
+    pressureWeak: 5, netMany: 5, outMany: 5,
+  } as Record<string, number>,
 };

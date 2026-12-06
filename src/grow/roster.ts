@@ -8,6 +8,7 @@ import { makePlayer, ROLE_BONUS } from '../sim/sample';
 import { TRAITS } from '../sim/traits';
 import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
 import { SURNAMES } from './names';
+import { pickByEase } from './traitEase';
 import { makeLook } from '../sim/look';
 
 /** 卒業生の名簿の1行（後で作るOBパネル用） */
@@ -94,7 +95,8 @@ export function makeNewcomer(rng: Rng, squad: Squad, year: number, gender: Gende
   for (const color of ['blue', 'red'] as const) {
     if (p.traits.length === 0 && rng.chance(ROSTER.traitChance[color])) {
       const pool = traitPool(color, role);
-      if (pool.length) p.traits.push(rng.pick(pool));
+      const id = pickByEase(rng, pool);
+      if (id) p.traits.push(id);
     }
   }
   return p;

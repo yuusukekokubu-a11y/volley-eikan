@@ -6,6 +6,7 @@ import { LOOK_VERSION, makeLook } from '../sim/look';
 import { SCHOOLS, SQUAD_LIMIT } from './constants';
 import { bestRole } from './roster';
 import { SURNAMES } from './names';
+import { pickByEase } from './traitEase';
 import { PREFECTURES, prefectureById } from './prefectures';
 import { makePlayer } from '../sim/sample';
 import { Rng } from '../sim/rng';
@@ -96,11 +97,13 @@ export function makeSchoolPlayers(school: { id: string; strength: number }, gend
     const blue = Object.values(TRAITS).filter(t => t.kind === 'stat' && t.color === 'blue' && !t.upgradeOf && !t.alsoUnlocks && (!t.roles || t.roles.includes(role)));
     const red = Object.values(TRAITS).filter(t => t.kind === 'stat' && t.color === 'red' && (!t.roles || t.roles.includes(role)));
     const nBlue = Math.max(0, Math.round((school.strength - SCHOOLS.traitFrom) / SCHOOLS.traitPer + rng.normal() * 0.7));
-    for (let k = 0; k < nBlue && blue.length; k++) {
-      const t = rng.pick(blue);
-      if (!p.traits.includes(t.id)) p.traits.push(t.id);
+    // どの特能になるかは、取りやすさの重みで選ぶ
+    const blueIds = blue.map(t => t.id), redIds = red.map(t => t.id);
+    for (let k = 0; k < nBlue && blueIds.length; k++) {
+      const id = pickByEase(rng, blueIds)!;
+      if (!p.traits.includes(id)) p.traits.push(id);
     }
-    if (red.length && rng.chance(SCHOOLS.redChance)) p.traits.push(rng.pick(red).id);
+    if (redIds.length && rng.chance(SCHOOLS.redChance)) p.traits.push(pickByEase(rng, redIds)!);
     out.push(p);
   });
   // チームの強さ（teamStrength）が学校の強さになるように、全員の能力をそろえてずらす

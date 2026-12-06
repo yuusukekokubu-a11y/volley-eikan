@@ -9,6 +9,7 @@ import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
 import { gradeOf, TRAIN_KEYS } from '../sim/player';
 import { TRUST } from '../sim/constants';
 import { TRAITS } from '../sim/traits';
+import { easeChance } from './traitEase';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { branchRoads, campOf, dateOf, indexOf, makeBoard, weekdayOf, type BoardDay, type Panel } from './board';
 import { drawCard, PRACTICE, type Card, type PracticeDef, type TeamPolicy } from './cards';
@@ -609,7 +610,7 @@ export class Season {
     const p = this.squad.players.find(x => x.id === ev.groupIds?.[0]);
     const t = TRAITS[ev.traitIds?.[index] ?? ''];
     if (!p) return;
-    const ok = !!t && this.rng.chance(Math.min(1, EVENT_AMOUNTS.trainingBase + p.trust * EVENT_AMOUNTS.trainingPerTrust));
+    const ok = !!t && this.rng.chance(Math.min(1, easeChance(t.id) * (1 + p.trust * EVENT_AMOUNTS.trainingPerTrust)));
     p.trust = Math.min(TRUST.max, p.trust + EVENT_AMOUNTS.trainingTrust);
     if (ok) {
       p.traits.push(t.id);
@@ -1005,17 +1006,17 @@ export class Season {
     }
   }
 
-  /** 合宿の練習ごとに、確率でランダムな選手1人が、その練習の種類に合った特能を覚える */
+  /** 合宿の練習ごとに、ランダムな選手1人が、その練習の種類に合った特能を、その特能の取りやすさの確率で覚える */
   private campTrait(practice: PracticeDef, notes: string[]) {
     const players = this.active();
     if (!players.length) return;
     for (let i = 0; i < CAMP.traitRolls; i++) {
-      if (!this.rng.chance(CAMP.traitChance)) continue;
       const p = this.rng.pick(players);
       const role = bestRole(p);
       const pool = blueTraitsFor(p, practice.abilities, role);
       if (!pool.length) continue;
       const t = this.rng.pick(pool);
+      if (!this.rng.chance(easeChance(t.id))) continue;
       p.traits.push(t.id);
       notes.push(`合宿：${p.number}番が特能「${t.name}」を覚えた`);
       this.say(fill(TEXTS.campTrait, { name: p.name, trait: t.name }));
