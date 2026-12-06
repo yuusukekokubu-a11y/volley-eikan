@@ -686,5 +686,10 @@ export function pointText(rec: RallyRecord, teamName: (t: TeamId) => string): st
     case 'attackError': return `${who}のスパイクミス`;
     case 'receiveError': return `${who}のつなぎのミス`;
     case 'freeballDrop': return `${w}の得点（返球が落ちた）`;
+    case 'netTouch': return `${who}のタッチネット`;
+    case 'ballHandling': {
+      const lastAct = rec.events.filter(e => e.type === 'action' && e.playerId === rec.keyPlayerId).pop();
+      return lastAct?.type === 'action' && lastAct.info?.handling === 'catch' ? `${who}のキャッチ` : `${who}のダブルコンタクト`;
+    }
   }
 }

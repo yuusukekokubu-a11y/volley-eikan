@@ -226,6 +226,12 @@ export interface ActionInfo {
   direct?: boolean;
   /** 乱れてコートの外へ飛んだボールを、走って追いかけて触った */
   chase?: boolean;
+  /** ネットに当たって相手コートに入った（サーブ・スパイク） */
+  netIn?: boolean;
+  /** ブロックに当たって、ブロックとネットの間に落ちた（吸い込み） */
+  suck?: boolean;
+  /** トスの反則の種類 */
+  handling?: 'double' | 'catch';
 }
 
 /**
@@ -243,7 +249,9 @@ export type PointReason =
   | 'blockOut'       // ブロックアウト
   | 'attackError'    // スパイクミス（アウト・ネット）
   | 'freeballDrop'   // 返球・つなぎが落ちた
-  | 'receiveError';  // つなぎのミス（ボールが続かない）
+  | 'receiveError'   // つなぎのミス（ボールが続かない）
+  | 'netTouch'       // タッチネット
+  | 'ballHandling';  // トスの反則（ダブルコンタクト・キャッチ）
 
 export interface PlayerPlacement {
   playerId: string;

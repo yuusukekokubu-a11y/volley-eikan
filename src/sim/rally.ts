@@ -13,7 +13,7 @@ import {
 } from './ability';
 import {
   APPROACH, ATTACK, BLOCK, RECOVER, JUMP_SET, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
-  MAX_CONTACTS, CHASE, PASS, RECEIVE_FORMATION, SERVE, SERVE_RUN, SET, SET_TARGET, SERVE_CHOICE, STYLE, TACTIC_FIT, TIMING, TRAIT_EXTRA, BACK_ATTACK, DUMP, REBOUND, BROAD, DEFENSE_RETURN, LIBERO, DIG,
+  MAX_CONTACTS, NET_TOUCH, NET_IN, BLOCK_SUCK, HANDLING, CHASE, PASS, RECEIVE_FORMATION, SERVE, SERVE_RUN, SET, SET_TARGET, SERVE_CHOICE, STYLE, TACTIC_FIT, TIMING, TRAIT_EXTRA, BACK_ATTACK, DUMP, REBOUND, BROAD, DEFENSE_RETURN, LIBERO, DIG,
 } from './constants';
 import { Rng } from './rng';
 import { canDo, hasTrait, jumpSetAbility, recoverFactor, styleOf, traitDelta, traitExtra, type Scene } from './traits';
@@ -705,7 +705,8 @@ class RallySim {
       this.moveTo(server, take, tA, { asap: true, dur: Math.max(0.15, tTake - tA), stand: this.hitStand(server, take) });
       this.jump(server, tTake, TIMING.jumpTotal, jumpM);
     }
-    this.act(server, tc, 'serve', contactL, z, { serveType: type });
+    const serveInfo: ActionInfo = { serveType: type };
+    this.act(server, tc, 'serve', contactL, z, serveInfo);
     this.touches++;
 
     // サーブを打った後はサーブ側が守備の隊形へ（ジャンプ系は着地してから）
@@ -717,8 +718,24 @@ class RallySim {
 
     if (misHit || this.rng.chance(faultRate)) {
       if (misHit || this.rng.chance(0.5)) {
-        const net = { x: 0, y: this.world(rt, target).y, z: this.netH - 0.3 };
-        this.ballTo(net, tc + flight * 0.5, 'serve', Math.max(z, this.netH) + 0.2);
+        // ネットに当たる。一部はネットの上を転がって相手コートに落ちる（ネットイン）
+        const netIn = !misHit && this.rng.chance(NET_IN.serveShare);
+        const tNet = tc + flight * 0.5;
+        const net = { x: 0, y: this.world(rt, target).y, z: netIn ? this.netH + 0.05 : this.netH - 0.3 };
+        this.ballTo(net, tNet, 'serve', Math.max(z, this.netH) + 0.2);
+        if (netIn) {
+          serveInfo.netIn = true;
+          const land: Local = { u: this.rng.range(NET_IN.landU[0], NET_IN.landU[1]), v: clamp(target.v, -4.3, 4.3) };
+          const tA = tNet + NET_IN.drop;
+          return {
+            kind: 'incoming',
+            inc: {
+              team: rt, kind: 'serve', land, tArrive: tA, flight: tA - tc, readDelay: (tNet - tc) * NET_IN.readK,
+              pressure: NET_IN.servePressure, shake: 0.2, apex: this.netH + 0.25, ballKind: 'serve',
+              dropReason: 'ace', dropKey: server.p.id, sender: server,
+            },
+          };
+        }
         const drop = this.world(st, { u: 0.5, v: target.v });
         this.land(drop, tc + flight * 0.5 + 0.5, 'drop');
         return this.point(rt, 'serveFault', tc + flight * 0.5 + 0.5, server.p.id);
@@ -957,6 +974,12 @@ class RallySim {
     }
     const spin = clamp((inc.pressure / 100) * (1 - p) * PASS.spinScale + this.rng.range(0, 0.08), 0, 1);
     this.act(c, inc.tArrive, isServe ? 'receive' : 'dig', inc.land, z, { offset: round(offset), spin: round(spin) });
+    // ネット際で崩れて拾うと、ネットに触れてしまうことがある（タッチネット）
+    if ((dive || lunge) && inc.land.u <= NET_TOUCH.digNearU && this.rng.chance(NET_TOUCH.dig)) {
+      const up: Local = { u: clamp(inc.land.u + this.rng.range(0.5, 2), 0.3, 8), v: clamp(inc.land.v + this.rng.range(-1.5, 1.5), -4.3, 4.3) };
+      this.land(this.world(team, up), inc.tArrive + 0.9, 'pass', z + 1.5);
+      return this.point(opp, 'netTouch', inc.tArrive + 0.9, c.p.id);
+    }
 
     // ずれが大きいと相手コートへ返ってしまう
     if (offset >= PASS.overpassOffset && this.rng.chance(PASS.overpassChance)) {
@@ -1213,6 +1236,25 @@ class RallySim {
       return this.point(opp, 'receiveError', bu.t + 1.0, tosser.p.id);
     }
 
+    // トスの反則（ダブルコンタクト・キャッチ）：乱れたボールを上げる時や、テクニックが低い時に起きやすい。
+    // ネット際に返ったボールを上げる時は、ネットに触れてしまうことがある（タッチネット）
+    {
+      const techK = clamp(1 + (50 - this.skill(tosser, ssc)) * HANDLING.techSlope, HANDLING.minK, HANDLING.maxK);
+      const pHandle = underhand ? 0 : HANDLING.base * (1 + bu.offset * HANDLING.perOffset + bu.spin * HANDLING.perSpin)
+        * (useSetter ? 1 : HANDLING.secondary) * techK;
+      const pNet = NET_TOUCH.set * clamp((NET_TOUCH.setNearU - bu.at.u) / NET_TOUCH.setNearU, 0, 1);
+      const r = this.rng.next();
+      if (r < pHandle + pNet) {
+        const handling = r < pHandle;
+        const info: ActionInfo = { secondary: !useSetter };
+        if (handling) info.handling = this.rng.chance(HANDLING.catchShare) ? 'catch' : 'double';
+        this.act(tosser, bu.t, 'set', bu.at, setZ, info);
+        const away: Local = { u: clamp(bu.at.u + this.rng.range(0.3, 1.5), 0.3, 8), v: clamp(bu.at.v + this.rng.range(-1.5, 1.5), -4.3, 4.3) };
+        this.land(this.world(team, away), bu.t + 1.0, 'set', setZ + 1.2);
+        return this.point(opp, handling ? 'ballHandling' : 'netTouch', bu.t + 1.0, tosser.p.id);
+      }
+    }
+
     // ジャンプトス：テクニックが基準以上のセッターが、良い返球の時に跳んで上げる。
     // 落下点に着いて体勢が整っている時だけ。跳んだ後は着地の体勢になり、カバーに入るのが少し遅れる
     const js = useSetter && !underhand ? jumpSetAbility(tosser.p) : undefined;
@@ -1466,6 +1508,32 @@ class RallySim {
     this.act(a, sb.tHit, soft ? 'tip' : 'spike', sb.hit, hitZ, info);
     this.touches++;
 
+    // タッチネット：ブロックの着地（遅れて流れながら跳んだ時ほど）や、ネット際で打った時。
+    // 笛が鳴ってもボールはそのまま飛ぶ（相手コートに落ちる）
+    {
+      let pBlk = 0, top = -1;
+      let who: Blocker | undefined;
+      for (const b of blockers) {
+        const p = NET_TOUCH.block * (b.timing < 1 ? NET_TOUCH.late : 1)
+          * clamp(1 + (50 - this.blockSkill(b.cp, b.sc)) * NET_TOUCH.blockTechSlope, 0.3, 3);
+        pBlk += p;
+        // 触ったのは、一番起こしやすいブロッカー
+        if (p > top) { top = p; who = b; }
+      }
+      const near = clamp((NET_TOUCH.nearU - sb.hit.u) / NET_TOUCH.nearU, 0, 1);
+      const pAtk = NET_TOUCH.attack * near * (sb.direct ? NET_TOUCH.direct : 1);
+      const r = this.rng.next();
+      if (r < pBlk + pAtk) {
+        const byBlocker = r < pBlk;
+        const flight = soft ? TIMING.tipFlight : 0.5;
+        const land = this.aim(opp, soft ? ATTACK.tipTargetU : ATTACK.hardTargetU, flight, tech, [], sb.tHit);
+        this.land(this.world(opp, land), sb.tHit + flight, soft ? 'tip' : 'spike', soft ? hitZ + 0.5 : undefined);
+        return byBlocker
+          ? this.point(team, 'netTouch', sb.tHit + flight, who!.cp.p.id)
+          : this.point(opp, 'netTouch', sb.tHit + flight, a.p.id);
+      }
+    }
+
     // リバウンド（解禁型）：ブロックの壁が厚い時、わざと軟らかくブロックに当てて自分のコートに戻し、攻撃をやり直す
     if (soft && !sb.direct && blockers.length && wall >= REBOUND.minWall && canDo(a.p, 'rebound') && this.rng.chance(REBOUND.rate)) {
       const main = blockers[0];
@@ -1488,6 +1556,20 @@ class RallySim {
     if (this.rng.chance(errRate)) {
       const side = traitExtra(a.p).attackMissSide;
       if (!soft && this.rng.chance(TRAIT_EXTRA.attackMissNet[side ?? 'normal'])) {
+        // 一部はネットの白帯に当たって相手コートに落ちる（ネットイン）
+        if (this.rng.chance(NET_IN.spikeShare)) {
+          info.netIn = true;
+          this.ballTo({ x: 0, y: this.world(team, sb.hit).y, z: this.netH + 0.05 }, sb.tHit + 0.12, 'spike');
+          const land: Local = { u: this.rng.range(NET_IN.landU[0], NET_IN.landU[1]), v: clamp(-sb.hit.v + this.rng.range(-1, 1), -4.3, 4.3) };
+          return {
+            kind: 'incoming',
+            inc: {
+              team: opp, kind: 'tip', land, tArrive: sb.tHit + 0.12 + NET_IN.drop, flight: 0.12 + NET_IN.drop, readDelay: NET_IN.spikeReadDelay,
+              pressure: NET_IN.spikePressure, shake: 0.2, apex: this.netH + 0.25,
+              ballKind: 'tip', dropReason: 'kill', dropKey: a.p.id, sender: a,
+            },
+          };
+        }
         const net = { x: 0, y: this.world(team, sb.hit).y, z: this.netH - this.rng.range(0.2, 0.8) };
         this.ballTo(net, sb.tHit + 0.12, 'spike');
         this.land(this.world(team, { u: 0.4, v: sb.hit.v }), sb.tHit + 0.7, 'drop');
@@ -1540,6 +1622,13 @@ class RallySim {
         const main = blockers[0];
         const contact = this.world(opp, { u: 0.15, v: -sb.hit.v }, main.reachCm / 100 - 0.1);
         this.ballTo(contact, tBlock, 'spike');
+        // 吸い込み：ブロックの手に当たったボールが、ブロックとネットの間に落ちる
+        if (this.rng.chance(BLOCK_SUCK.rate * (main.timing < 1 ? BLOCK_SUCK.late : 1))) {
+          info.suck = true;
+          const down: Local = { u: this.rng.range(BLOCK_SUCK.landU[0], BLOCK_SUCK.landU[1]), v: clamp(-sb.hit.v, -4.4, 4.4) };
+          this.land(this.world(opp, down), tBlock + BLOCK_SUCK.fall, 'deflect');
+          return this.point(team, 'kill', tBlock + BLOCK_SUCK.fall, a.p.id);
+        }
         const pKill = sigmoid((blockPower - power - tech * BLOCK.killTech) / BLOCK.killScale + BLOCK.killBase);
         if (this.rng.chance(pKill)) return this.blockKill(sb, main, tBlock);
         // ブロックアウト：打つ側のテクニック（場面 blockOut）。ブロックアウトされやすい選手が当てられると増える

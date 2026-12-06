@@ -21,6 +21,13 @@ for (const g of ['male', 'female'] as const) {
     if (rec.reason === 'serveFault') inc(lastSeg?.kind === 'drop' ? 'serveNet' : 'serveOut');
     if (rec.reason === 'attackError') inc(lastSeg?.kind === 'drop' ? 'atkNet' : 'atkOut');
     inc(`reason_${rec.reason}`);
+    if (rec.reason === 'netTouch' || rec.reason === 'ballHandling') {
+      // 反則した選手の最後のプレーで、どの場面かを分ける
+      const last = rec.events.filter((e): e is Act => e.type === 'action' && e.playerId === rec.keyPlayerId).pop();
+      const k = rec.reason === 'ballHandling' ? `handling_${last?.info?.handling}`
+        : last?.action === 'block' ? 'net_block' : last?.action === 'set' ? 'net_set' : last?.action === 'dig' || last?.action === 'receive' ? 'net_dig' : 'net_attack';
+      inc(k);
+    }
     touch.forEach((e, i) => {
       const next = touch[i + 1];
       const same = next && team(next.playerId) === team(e.playerId);
@@ -52,6 +59,12 @@ for (const g of ['male', 'female'] as const) {
         if (firstAtk && team(firstAtk.playerId) !== team(e.playerId) && (!firstBack || firstAtk.t < firstBack.t)) inc('chanceAttack');
       }
       if (e.info?.chase) inc('chase');
+      if (e.info?.netIn) {
+        inc(e.action === 'serve' ? 'serveNetIn' : 'spikeNetIn');
+        if (e.action === 'serve' && rec.reason === 'ace') inc('serveNetInAce');
+        if (e.action !== 'serve' && rec.reason === 'kill' && rec.keyPlayerId === e.playerId && i === touch.length - 1) inc('spikeNetInKill');
+      }
+      if (e.info?.suck) inc('suck');
     });
   };
   for (let i = 1; i <= SETS; i++) {
@@ -66,6 +79,11 @@ for (const g of ['male', 'female'] as const) {
   const per = (k: string) => (100 * (c[k] ?? 0) / R).toFixed(1).padStart(5);
   console.log(`== ${g === 'male' ? '男子' : '女子'}（${SETS}セット・${R}ラリー。数は100ラリーあたり）`);
   const rows: [string, string][] = [
+    ['【足した出来事】タッチネット（合計）', 'reason_netTouch'], ['　ブロックの着地', 'net_block'], ['　ネット際で打った', 'net_attack'],
+    ['　ネット際で崩れて拾った', 'net_dig'], ['　ネット際のトス', 'net_set'],
+    ['サーブのネットイン', 'serveNetIn'], ['　そのままエース', 'serveNetInAce'], ['スパイクのネットイン', 'spikeNetIn'], ['　そのまま決まった', 'spikeNetInKill'],
+    ['吸い込み', 'suck'], ['ダブルコンタクト', 'handling_double'], ['キャッチ', 'handling_catch'],
+    ['【これまでの出来事】', '_'],
     ['サーブミス（ネット）', 'serveNet'], ['サーブミス（アウト）', 'serveOut'], ['サービスエース', 'reason_ace'],
     ['スパイクミス（ネット）', 'atkNet'], ['スパイクミス（アウト）', 'atkOut'],
     ['オーバーパス（1本目が相手コートへ）', 'overpass'], ['ダイレクト', 'direct'], ['ダイレクトで決まった', 'directKill'],

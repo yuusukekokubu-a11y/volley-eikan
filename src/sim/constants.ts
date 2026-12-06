@@ -739,3 +739,41 @@ export const CHASE = {
   /** ブロックアウトを拾って味方につないだ時の、トスの乱れ（m） */
   connectOffset: [2.2, 3.6] as [number, number],
 };
+
+// ---------------- 足した出来事（反則・ネット） ----------------
+/**
+ * タッチネット：体勢が崩れた時に起きやすい。
+ *   block：ブロックに跳んだ1人あたりの基本の確率（着地で触る）。late：遅れて跳んだ（横に流れながら跳んだ）時の倍率
+ *   blockTechSlope：ブロック能力が50より1低いごとに増える割合
+ *   attack：ネット際で打った時の確率（打つ点がネットから nearU m 以内で、近いほど上がる。ダイレクトはこの倍率 direct）
+ *   dig：ネット際（nearU 以内）で、踏み込んで崩れて・飛び込んで拾った時の確率
+ *   set：ネット際（setNearU 以内）に返ったボールを上げる時の確率（近いほど上がる）
+ */
+export const NET_TOUCH = {
+  block: 0.003, late: 3, blockTechSlope: 0.02,
+  attack: 0.01, nearU: 1.0, direct: 2,
+  dig: 0.08, digNearU: 1.2,
+  set: 0.03, setNearU: 0.8,
+};
+/**
+ * ネットに当たって入る（ネットイン）。ネットに掛かったサーブ・スパイクのうち、相手コートに落ちる割合
+ *   landU：落ちる所（ネットからの距離）、drop：ネットに当たってから床までの時間、readK：ネットに当たるまで読めない分（サーブの飛ぶ時間に対する割合）
+ *   pressure：拾う時の難しさ
+ */
+export const NET_IN = {
+  serveShare: 0.3, spikeShare: 0.15,
+  landU: [0.3, 1.8] as [number, number], drop: 0.45, readK: 0.6,
+  servePressure: 20, spikePressure: 25, spikeReadDelay: 0.2,
+};
+/** 吸い込み：ブロックに当たったボールのうち、ブロックとネットの間に落ちる確率（遅れて跳んだブロックはこの倍率 late） */
+export const BLOCK_SUCK = { rate: 0.025, late: 2.5, landU: [0.1, 0.35] as [number, number], fall: 0.35 };
+/**
+ * ダブルコンタクト・キャッチ（トスの反則）：オーバーハンドで上げる時の基本の確率。
+ *   perOffset：返球のずれ 1m ごとに増える割合、perSpin：回転・勢い（0〜1）で増える割合、
+ *   secondary：二段トス（セッター以外が上げる）の倍率、techSlope：テクニック（トスの場面）が50より1低いごとに増える割合（minK〜maxK の範囲）
+ *   catchShare：反則のうちキャッチの割合（残りはダブルコンタクト）
+ */
+export const HANDLING = {
+  base: 0.002, perOffset: 0.8, perSpin: 2, secondary: 2.5, techSlope: 0.03, minK: 0.3, maxK: 3,
+  catchShare: 0.4,
+};
