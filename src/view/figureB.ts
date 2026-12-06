@@ -152,19 +152,20 @@ export class FigureB implements Figure {
 
     this.upper.rotation.set(-ms.roll, ms.twist, -ms.lean);
     // 手：見えない腕の先（肘を曲げた分だけ腕が短くなる）
-    const hand = (m: THREE.Mesh, angle: number, elbow: number, side: number) => {
+    const hand = (m: THREE.Mesh, angle: number, elbow: number, side: number, reach = 1) => {
       const a = angle + ms.lean;
       // 後ろへ引いた手は大きく見せる
       const back = a < 0 ? 1 + (EXAG.handBack - 1) * Math.min(1, -a / 1.2) : 1;
-      const len = B.armLen * F * (1 - 0.3 * Math.min(1, elbow / 1.5)) * back;
-      // 手を組む時は、両手を体の前の真ん中で合わせる
-      const z = side * (B.shoulderSide + (B.handR * 0.9 - B.shoulderSide) * j.clasp) * F;
+      const len = B.armLen * F * (1 - 0.3 * Math.min(1, elbow / 1.5)) * back * reach;
+      // 手を組む時は、両手を体の前の真ん中で合わせる。spread で横へ開く（−で内へ）
+      const z = side * (B.shoulderSide + (B.handR * 0.9 - B.shoulderSide) * j.clasp + j.spread) * F;
       m.position.set(len * Math.sin(a), B.shoulderY * F - len * Math.cos(a), z);
     };
-    hand(this.handN, j.armN, j.elbowN, 1);
-    hand(this.handF, j.armF, j.elbowF, -1);
+    // 腕の長さの倍率は、得点の後の形で手を高く上げる時だけ（打つ腕の手前・奥は pose.ts で入れ替え済み）
+    hand(this.handN, j.armN, j.elbowN, 1, j.reach);
+    hand(this.handF, j.armF, j.elbowF, -1, j.reach);
     this.root.updateMatrixWorld(true);
-    this.headTrack.update(this.upper, this.head, fr);
+    this.headTrack.update(this.upper, this.head, fr, j.nod, j.nodW);
 
     // 触る瞬間：手を触る点へ直接置く
     const c = pl.contact;

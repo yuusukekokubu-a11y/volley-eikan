@@ -141,7 +141,9 @@ function advance() {
     return;
   }
   shownScore = before;
-  pb = new Playback(rec, r3.rollBounds());
+  // 得点の後の動きの大きさ：セットを取った・試合が決まった時は大きめ
+  const big = !game.over ? 0 : match.setsWon[game.winner!] + 1 >= match.setsToWin ? 2 : 1;
+  pb = new Playback(rec, r3.rollBounds(), big);
   r3.setRally(rec);
   r3.reset();
   t = 0;
@@ -664,7 +666,8 @@ function tick(now: number) {
   r3.setSwapped(viewSwapped);
   if (pb && game) {
     if (playing && !stopped) t += dt * SPEEDS[speedIdx] * PLAYBACK_RATE;
-    const fr = pb.frame(Math.min(t, pb.duration));
+    // ラリーの後も、ボールが転がり、選手が喜ぶ・悔しがるのを見せる
+    const fr = pb.frame(Math.min(t, pb.duration + AFTER_RALLY_S));
     if (fr.point && !counted) {
       counted = true;
       shownScore = { ...game.score };

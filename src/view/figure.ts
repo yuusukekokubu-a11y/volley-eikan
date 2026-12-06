@@ -60,7 +60,8 @@ export class HeadTracker {
   private goalPitch = 0;
   private t: number | undefined;
 
-  update(upper: THREE.Object3D, head: THREE.Object3D, fr: Frame) {
+  /** nod・nodW：首の上下を決めた角度に寄せる（得点の後にうつむく・見上げるなど。0ならボールを目で追う） */
+  update(upper: THREE.Object3D, head: THREE.Object3D, fr: Frame, nod = 0, nodW = 0) {
     let wy = 0, wp = 0;
     if (fr.ballVisible) {
       const d = courtToLocal(upper, fr.ball).sub(head.position);
@@ -78,7 +79,7 @@ export class HeadTracker {
       this.yaw += clampN((this.goalYaw - this.yaw) * k, -m, m);
       this.pitch += clampN((this.goalPitch - this.pitch) * k, -m, m);
     }
-    head.rotation.set(0, this.yaw, this.pitch);
+    head.rotation.set(0, this.yaw * (1 - nodW), this.pitch + (nod - this.pitch) * nodW);
   }
 }
 

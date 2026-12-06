@@ -125,7 +125,7 @@ export class Motion {
     }
 
     // 待機中もわずかに重心を揺らす
-    const still = pl.pose === 'ready' && pl.speed < 0.3 && pl.jumpPhase === 'none';
+    const still = pl.pose === 'ready' && pl.speed < 0.3 && pl.jumpPhase === 'none' && !pl.emote;
     let sway = 0;
     if (still) {
       lean += 0.03 * Math.sin(fr.t * 1.7 + this.idle);

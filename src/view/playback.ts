@@ -5,6 +5,7 @@
 import { RECORD } from '../sim/constants';
 import { runDistAt, runProfile, runSpeedAt, type RunProfile } from '../sim/runCap';
 import { ROLL, rollPath, type RollBounds } from './ballRoll';
+import { EMOTE, hopHeight, planEmotes, type EmoteBig, type EmoteKind, type EmotePlan } from './emote';
 import type { ActionType, BallSegment, RallyEvent, RallyRecord, Role, ServeType, TeamId, Vec2, Vec3 } from '../sim/types';
 
 export type Pose = 'ready' | 'serve' | 'toss' | 'receive' | 'set' | 'spike' | 'block' | 'tip' | 'dig' | 'cover' | 'dive' | 'dump';
@@ -97,6 +98,8 @@ export interface PlayerFrame {
   bump?: 'push' | 'absorb' | 'lift';
   /** 構え：receive＝サーブレシーブ、defend＝相手の攻撃を待つ守備、net＝ネット前でブロックに備える */
   stance?: Stance;
+  /** 得点の後の喜ぶ・悔しがる動き（emote.ts）：形、形を取り始めてからの時間（秒）、大きさ */
+  emote?: { kind: EmoteKind; t: number; big: EmoteBig };
   /** スプリットステップ（相手が打つ瞬間に合わせた小さな跳び）の進み具合 0〜1 */
   split?: number;
 }
@@ -194,7 +197,13 @@ export class Playback {
   /** ラリーの後にボールが弾んで転がる道すじ（見た目だけ。ballRoll.ts） */
   private roll: { t0: number; pts: Vec3[] };
 
-  constructor(public readonly rec: RallyRecord, bounds?: RollBounds) {
+  /** 得点の後の喜ぶ・悔しがる動き（選手ごと） */
+  private emotes = new Map<string, EmotePlan>();
+  /** 得点の時刻（得点の後は構えない） */
+  private pointT = Infinity;
+
+  /** emote：得点の後の動きの大きさ（0＝ふだん、1＝セット、2＝試合が決まった）。null なら動かさない（確認用） */
+  constructor(public readonly rec: RallyRecord, bounds?: RollBounds, emote: EmoteBig | null = 0) {
     const lastSeg = rec.ball[rec.ball.length - 1];
     this.roll = lastSeg ? rollPath(lastSeg, bounds) : { t0: 0, pts: [] };
     for (const pl of rec.placements) {
@@ -270,6 +279,36 @@ export class Playback {
     this.serveDrift(rec);
     this.floatStep();
     this.blockWalls();
+    if (emote !== null) this.planEmotes(emote);
+  }
+
+  /** 得点の後の喜ぶ・悔しがる動き（emote.ts）。集まる選手は、動けるようになってから走って寄る */
+  private planEmotes(big: EmoteBig) {
+    const point = this.rec.events.find(e => e.type === 'point');
+    if (!point) return;
+    this.pointT = point.t;
+    // 動ける時刻：得点の時の動作・ジャンプ（着地まで）・倒れた体勢・移動が終わってから
+    const freeAt = (id: string, after: number) => {
+      let f = after;
+      for (const a of this.actions.get(id)!) {
+        const w = POSE_WINDOW[a.action];
+        if (a.t <= point.t && w) f = Math.max(f, a.t + w.after);
+      }
+      for (const j of this.jumps.get(id)!) if (j.t <= point.t) f = Math.max(f, j.t + j.dur + JUMP_LAND);
+      for (const p of this.postures.get(id)!) if (p.t <= point.t + 0.01) f = Math.max(f, p.until);
+      for (const m of this.moves.get(id)!) if (m.t <= point.t) f = Math.max(f, m.t + m.dur);
+      return f;
+    };
+    const height = (id: string) => (this.rec.placements.find(p => p.playerId === id)?.height ?? 180) / 100;
+    this.emotes = planEmotes(this.rec, big, (id, t) => this.posAt(id, t), freeAt, height);
+    for (const [id, pl] of this.emotes) {
+      if (!pl.move) continue;
+      const m = pl.move;
+      const segs = this.moves.get(id)!.filter(s => s.t < m.t);
+      const d = Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y);
+      segs.push({ t: m.t, from: m.from, to: m.to, dur: m.dur, kind: 'run', prof: runProfile(d, m.dur, 0, false) });
+      this.moves.set(id, segs);
+    }
   }
 
   /** ブロックの手の置き場所（BLOCK_VIEW）。同じ時に跳ぶ2枚・3枚は、内側の手を寄せて壁にする */
@@ -476,11 +515,31 @@ export class Playback {
           if (cw > (contact?.w ?? 0)) contact = { pos: a.pos, w: cw, hands, action: act, ...(hp ? { handPos: hp } : {}) };
         }
       }
+      // 得点の後：喜ぶ・悔しがる（形を取り始めたら、動作のポーズや構えより優先）
+      const em = this.emotes.get(id);
+      let emote: PlayerFrame['emote'];
+      if (em && t >= em.start && pose === 'ready' && jumpPhase === 'none') {
+        emote = { kind: em.kind, t: t - em.start, big: em.big };
+        if (em.faceTo) faceTo = em.faceTo;
+        if (em.kind === 'jump') z = Math.max(z, hopHeight(em.big, t - em.start));
+        if (em.meet) {
+          // ハイタッチ：打つ腕の手を、合わせる点へ伸ばし、少し合わせてから離す
+          const H = EMOTE.highFive, m = em.meet;
+          let cw = 0;
+          if (t < m.t) cw = smooth((t - (m.t - H.reach)) / H.reach);
+          else if (t <= m.t + H.hold) cw = 1;
+          else cw = 1 - smooth((t - m.t - H.hold) / 0.2);
+          if (cw > 0) contact = { pos: m.pos, w: cw, hands: 'hit', action: 'spike' };
+        }
+      } else if (em?.move && t >= em.move.t && em.faceTo && Math.hypot(em.faceTo.x - pos.x, em.faceTo.y - pos.y) > 0.3) {
+        // 集まる途中は、輪の方を向いて寄る
+        faceTo = em.faceTo;
+      }
       // 構え：相手がボールを持っている間、守る側の選手（動作のポーズ・ジャンプの最中を除く）
       let stance: Stance | undefined;
       let split: number | undefined;
       const speed = Math.hypot(vx, vy);
-      if (st.team === pl.team && pose === 'ready' && jumpPhase === 'none') {
+      if (!emote && !(em && t > this.pointT) && st.team === pl.team && pose === 'ready' && jumpPhase === 'none') {
         stance = st.kind === 'receive' ? (pl.role === 'S' ? undefined : 'receive')
           : Math.abs(pos.x) < STANCE.netDist ? 'net' : 'defend';
         // スプリットステップ：相手が打つ瞬間に合わせて小さく跳ぶ
@@ -496,7 +555,7 @@ export class Playback {
         id, team: pl.team, number: pl.number, role: pl.role, height: pl.height / 100,
         ...(stance ? { stance } : {}), ...(split !== undefined ? { split } : {}),
         x: pos.x, y: pos.y, z, pose, poseT, vx, vy, ax, ay, speed, moveKind, moveT, moveLen,
-        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(setBack ? { setBack } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(blockJump && jumpPhase !== 'none' ? { blockJump } : {}), ...(serveKind ? { serveKind } : {}), ...(pl.hand === 'left' ? { left: true } : {}),
+        jumpPhase, jumpT, contact, faceTo, ...(poseHit !== undefined ? { poseHit } : {}), ...(fall ? { fall } : {}), ...(setBack ? { setBack } : {}), ...(bump ? { bump } : {}), ...(quickTurn ? { quickTurn } : {}), ...(oneFoot ? { oneFoot } : {}), ...(blockJump && jumpPhase !== 'none' ? { blockJump } : {}), ...(serveKind ? { serveKind } : {}), ...(pl.hand === 'left' ? { left: true } : {}), ...(emote ? { emote } : {}),
       };
     });
 

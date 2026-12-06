@@ -6,6 +6,7 @@ import { simulateRally } from '../sim/rally';
 import { makeTeam, rotate } from '../sim/sample';
 import { defaultHolders, TRAITS } from '../sim/traits';
 import type { ActionType, Gender, Player, RallyEvent, RallyRecord, Role, TeamId, TeamState } from '../sim/types';
+import { EMOTE_DEBUG, type CheerKind, type EmoteBig, type SulkKind } from './emote';
 import { Playback } from './playback';
 import { Render3D, type FollowView } from './render3d';
 
@@ -45,7 +46,7 @@ const WANTED: { key: string; label: string; match: (e: ActionEv, r: RallyRecord)
 /** 再生の速さ（現実の速さの何倍か） */
 const SPEEDS = [0.1, 0.25, 0.5, 1];
 const VIEWS: { v: FollowView; label: string }[] = [
-  { v: 'side', label: '横から' }, { v: 'back', label: '後ろから' }, { v: 'front', label: '前から' }, { v: 'right', label: '右から' },
+  { v: 'side', label: '横から' }, { v: 'back', label: '後ろから' }, { v: 'front', label: '前から' }, { v: 'right', label: '右から' }, { v: 'high', label: '斜め上から' },
 ];
 const DIMS = [
   { dim: true, label: '他を薄く' }, { dim: false, label: '全員表示' },
@@ -72,6 +73,16 @@ let speedIdx = 1;
 let viewIdx = 0;
 let dimIdx = 0;
 let focus: string | null = null;
+/** 得点の後の動きの大きさ（0＝ふだん、1＝セット、2＝試合）。?emote=0 なら動かさない（直す前と比べる時） */
+const EMOTE_NAMES = ['ふだんの得点', 'セットを取った', '試合が決まった'];
+let emoteBig: EmoteBig = Math.min(2, Math.max(0, Number(params.get('big') || 0))) as EmoteBig;
+const emoteOff = params.get('emote') === '0';
+// 確認用：?cheer=fist&sulk=knees で形を決めて見る
+EMOTE_DEBUG.cheer = (params.get('cheer') as CheerKind | null) ?? null;
+EMOTE_DEBUG.sulk = (params.get('sulk') as SulkKind | null) ?? null;
+/** ラリーの後、ボールが転がり選手が喜ぶ・悔しがる間も見る（試合の画面と同じ長さ） */
+const AFTER = 1.5;
+const end = () => rec.duration + AFTER;
 /** 直前に見つけた動作（同じボタンをもう一度押したら、これより後から探す） */
 let lastFound: { seed: number; t: number } | null = null;
 
@@ -100,13 +111,13 @@ function rally(s: number): RallyRecord {
 function load(s: number, keepFocus = false) {
   seed = s;
   rec = rally(s);
-  pb = new Playback(rec);
+  pb = new Playback(rec, undefined, emoteOff ? null : emoteBig);
   r3.setGender(gender);
   r3.reset();
   t = 0;
   if (!keepFocus || !rec.placements.some(p => p.playerId === focus)) focus = null;
   $('seedLabel').textContent = `種${seed}`;
-  ($('seek') as HTMLInputElement).max = String(rec.duration);
+  ($('seek') as HTMLInputElement).max = String(end());
   buildPlayers();
   applyFollow();
 }
@@ -164,8 +175,31 @@ function findNext(key: string) {
   $('info').textContent = '見つかりませんでした';
 }
 
+/** 得点の後の場面：次のラリーの得点の少し前から見る（得点した選手を追う） */
+function findPoint() {
+  const s = lastFound && lastFound.seed === seed && lastFound.t < 0 ? seed + 1 : seed;
+  load(s);
+  const p = rec.events.find(x => x.type === 'point');
+  if (!p || p.type !== 'point') return;
+  lastFound = { seed: s, t: -1 };
+  focus = p.playerId && rec.placements.find(x => x.playerId === p.playerId)?.team === p.winner ? p.playerId : null;
+  buildPlayers();
+  applyFollow();
+  t = Math.max(0, p.t - 0.6);
+  playing = true;
+  $('play').textContent = '❚❚';
+}
+
 function buildActions() {
   const box = $('actions');
+  const pb2 = document.createElement('button');
+  pb2.textContent = '得点の後';
+  pb2.onclick = () => { for (const c of Array.from(box.children)) c.classList.toggle('on', c === pb2); findPoint(); };
+  box.appendChild(pb2);
+  const bigBtn = document.createElement('button');
+  bigBtn.textContent = EMOTE_NAMES[emoteBig];
+  bigBtn.onclick = () => { emoteBig = ((emoteBig + 1) % 3) as EmoteBig; bigBtn.textContent = EMOTE_NAMES[emoteBig]; const keep = t; load(seed, true); t = keep; };
+  box.appendChild(bigBtn);
   for (const w of WANTED) {
     const b = document.createElement('button');
     b.textContent = w.label;
@@ -182,8 +216,11 @@ function buildActions() {
 function infoText(): string {
   const fr = pb.frame(t);
   const lines = [`種${seed}  ${t.toFixed(2)}秒 / ${rec.duration.toFixed(2)}秒  ×${SPEEDS[speedIdx]}`];
+  const pt = rec.events.find(x => x.type === 'point');
+  if (pt && pt.type === 'point' && t >= pt.t) lines[0] += `  得点 ${pt.winner === 'A' ? '赤' : '青'}（${pt.t.toFixed(2)}秒）`;
   if (focus) {
     const pl = fr.players.find(p => p.id === focus)!;
+    if (pl.emote) lines.push(`得点の後：${pl.emote.kind}（${pl.emote.t.toFixed(2)}秒）`);
     const name = `${pl.team === 'A' ? '赤' : '青'}${pl.number}（${roleName(pl.role)}・${Math.round(pl.height * 100)}cm）`;
     const move = pl.moveKind === 'approach' ? `助走 ${Math.round(pl.moveT * 100)}%` : pl.moveKind === 'dive' ? '飛びつきの走り込み' : pl.speed > 0.5 ? '移動' : '止まっている';
     const jump = pl.jumpPhase === 'prep' ? '踏み込み' : pl.jumpPhase === 'air' ? `空中 ${Math.round(pl.jumpT * 100)}%` : pl.jumpPhase === 'land' ? '着地' : '';
@@ -207,7 +244,7 @@ function tick(now: number) {
   last = now;
   if (playing) {
     t += dt * SPEEDS[speedIdx];
-    if (t >= rec.duration) { t = rec.duration; playing = false; $('play').textContent = '▶'; }
+    if (t >= end()) { t = end(); playing = false; $('play').textContent = '▶'; }
   }
   r3.draw(pb.frame(t));
   ($('seek') as HTMLInputElement).value = String(t);
@@ -218,11 +255,11 @@ function tick(now: number) {
 function step(d: number) {
   playing = false;
   $('play').textContent = '▶';
-  t = Math.min(rec.duration, Math.max(0, t + d));
+  t = Math.min(end(), Math.max(0, t + d));
 }
 
 $('play').onclick = () => {
-  if (!playing && t >= rec.duration) t = 0;
+  if (!playing && t >= end()) t = 0;
   playing = !playing;
   $('play').textContent = playing ? '❚❚' : '▶';
 };
@@ -288,7 +325,8 @@ buildActions();
 r3.resize(window.innerWidth, window.innerHeight);
 load(seed);
 const want = params.get('action');
-if (want) findNext(want);
+if (want === 'point') findPoint();
+else if (want) findNext(want);
 if (params.get('player')) { focus = params.get('player'); buildPlayers(); applyFollow(); }
 if (params.get('t')) t = Number(params.get('t'));
 if (params.get('view')) { viewIdx = Math.max(0, VIEWS.findIndex(v => v.v === params.get('view'))); $('angle').textContent = VIEWS[viewIdx].label; applyFollow(); }

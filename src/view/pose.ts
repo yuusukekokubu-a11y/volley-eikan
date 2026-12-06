@@ -5,6 +5,7 @@
 //   肘：0＝まっすぐ、＋で曲げる（前腕が体の前へ）
 //   lean：上体の前傾、pitch：体ごと前に倒れる（飛びつき）
 
+import type { EmoteBig, EmoteKind } from './emote';
 import { POSE_WINDOW, type PlayerFrame } from './playback';
 
 export interface Joints {
@@ -20,6 +21,12 @@ export interface Joints {
   elbowF: number;
   /** 両手を組む具合（0＝肩幅、1＝体の前で手を合わせる） */
   clasp: number;
+  /** 首の上下（−でうつむく、＋で見上げる）と、その効き（0＝ボールを目で追う、1＝この角度） */
+  nod: number;
+  nodW: number;
+  /** 腕の長さの倍率（1＝ふだん。手を頭の上へ高く上げる時など）と、手を横へ開く量（人形の大きさに対する割合、−で内へ） */
+  reach: number;
+  spread: number;
 }
 
 const PI = Math.PI;
@@ -327,6 +334,74 @@ export function armAngles(pl: PlayerFrame): [number, number] | undefined {
 }
 
 /**
+ * 得点の後の形（emote.ts）。腕は [打つ腕, 打たない腕] の角度と肘、脚は太もも・膝・上体の前傾、nod は首（−でうつむく）
+ *   fist：ガッツポーズ。拳を顔の横に上げてから、腰の前へ引き下ろす（pump 秒で1回、2回くり返す）
+ *   raise：両手を上げる。clap：胸の前で手をたたく（rate 回/秒）
+ *   highFive：打つ腕を上げる（手は合わせる点へ。playback.ts の contact）
+ *   jump：跳びながら両手を上げる（セット・試合）
+ *   headDown：うつむいて肩を落とす。knees：膝に手をつく。headHands：頭を抱えて見上げる。squat：しゃがみ込んでうつむく
+ */
+export const EMOTE_FORM = {
+  fist: { up: { arm: PI * 0.9, elbow: 1.2, reach: 1.35 }, down: { arm: PI * 0.3, elbow: 2.3 }, pump: 0.45, other: PI * 0.15, thigh: 0.6, knee: 1.05, lean: 0.3 },
+  raise: { arm: PI * 0.97, elbow: 0.1, lean: -0.08, reach: 1.85, spread: 0.1 },
+  clap: { arm: PI * 0.4, elbow: 1.3, rate: 3.2 },
+  highFive: { arm: PI * 0.9, elbow: 0.4, other: PI * 0.1 },
+  jump: { arm: PI * 0.97, elbow: 0.1, reach: 1.85, spread: 0.12, tuck: { thigh: 0.7, knee: 1.3 } },
+  headDown: { lean: 0.45, nod: -0.85, arm: PI * 0.02, elbow: 0.15 },
+  knees: { thigh: 0.75, knee: 1.05, lean: 0.95, arm: PI * 0.12, elbow: 0.25, nod: -0.2 },
+  headHands: { arm: PI * 1.0, elbow: 0.2, lean: -0.12, nod: 0.45, reach: 1.45, spread: -0.06 },
+  squat: { thigh: 1.6, knee: 2.5, lean: 0.55, arm: PI * 0.12, elbow: 0.5, nod: -0.55 },
+  /** 形を取るまでの時間（秒） */
+  ease: 0.25,
+};
+
+/** 得点の後の形：腕・肘・脚・上体・首 */
+export function emoteForm(kind: EmoteKind, e: number, big: EmoteBig, hopping: boolean):
+  { arms: [number, number]; elbows: [number, number]; thigh: number; knee: number; lean: number; nod: number; nodW: number; clasp: number; reach: number; spread: number } {
+  const F = EMOTE_FORM, r = LEG_POSES.ready;
+  const k = smooth(e / F.ease);
+  const base = { thigh: r.thigh, knee: r.knee, lean: r.lean, nod: 0, nodW: 0, clasp: 0, reach: 1, spread: 0 };
+  switch (kind) {
+    case 'fist': {
+      // 上げる → 引き下ろす（くり返す）
+      const c = Math.min(2, e / F.fist.pump), u = c >= 2 ? 1 : (c % 1) < 0.4 ? 0 : smooth(((c % 1) - 0.4) / 0.3);
+      const a = c < 0.4 ? mix(PI * 0.15, F.fist.up.arm, smooth(c / 0.4)) : mix(F.fist.up.arm, F.fist.down.arm, u);
+      const el = c < 0.4 ? mix(0.4, F.fist.up.elbow, smooth(c / 0.4)) : mix(F.fist.up.elbow, F.fist.down.elbow, u);
+      const pull = c >= 0.4 ? u : 0;
+      const up = c < 0.4 ? smooth(c / 0.4) : 1 - u;
+      return { ...base, reach: 1 + (F.fist.up.reach - 1) * up, arms: [a, F.fist.other], elbows: [el, 0.4], thigh: mix(r.thigh, F.fist.thigh, pull), knee: mix(r.knee, F.fist.knee, pull), lean: mix(r.lean, F.fist.lean, pull), nod: 0.15 * pull, nodW: 0.5 * pull };
+    }
+    case 'raise':
+      return { ...base, reach: mix(1, F.raise.reach, k), spread: F.raise.spread * k, arms: [mix(PI * 0.15, F.raise.arm, k), mix(PI * 0.15, F.raise.arm, k)], elbows: [F.raise.elbow, F.raise.elbow], lean: mix(r.lean, F.raise.lean, k), nod: 0.3, nodW: 0.5 * k };
+    case 'clap': {
+      const c = 0.5 + 0.5 * Math.cos(2 * PI * F.clap.rate * Math.max(0, e - F.ease));
+      return { ...base, arms: [mix(PI * 0.15, F.clap.arm, k), mix(PI * 0.15, F.clap.arm, k)], elbows: [F.clap.elbow, F.clap.elbow], clasp: k * (0.35 + 0.65 * c) };
+    }
+    case 'highFive':
+      return { ...base, arms: [mix(PI * 0.15, F.highFive.arm, k), F.highFive.other], elbows: [F.highFive.elbow, 0.4], nod: 0.35, nodW: 0.6 * k };
+    case 'jump': {
+      const a = mix(PI * 0.15, F.jump.arm, k);
+      const t = hopping ? F.jump.tuck : { thigh: big === 2 ? 0.6 : 0.5, knee: big === 2 ? 1.1 : 0.9 };
+      return { ...base, reach: mix(1, F.jump.reach, k), spread: F.jump.spread * k, arms: [a, a], elbows: [F.jump.elbow, F.jump.elbow], thigh: mix(r.thigh, t.thigh, k), knee: mix(r.knee, t.knee, k), lean: mix(r.lean, -0.05, k), nod: 0.35, nodW: 0.6 * k };
+    }
+    case 'headDown':
+      return { ...base, arms: [F.headDown.arm, F.headDown.arm], elbows: [F.headDown.elbow, F.headDown.elbow], lean: mix(r.lean, F.headDown.lean, k), nod: F.headDown.nod, nodW: k };
+    case 'knees': {
+      const K = F.knees;
+      return { ...base, arms: [mix(PI * 0.1, K.arm, k), mix(PI * 0.1, K.arm, k)], elbows: [K.elbow, K.elbow], thigh: mix(r.thigh, K.thigh, k), knee: mix(r.knee, K.knee, k), lean: mix(r.lean, K.lean, k), nod: K.nod, nodW: k };
+    }
+    case 'headHands': {
+      const H = F.headHands;
+      return { ...base, reach: mix(1, H.reach, k), spread: H.spread * k, arms: [mix(PI * 0.15, H.arm, k), mix(PI * 0.15, H.arm, k)], elbows: [mix(0.4, H.elbow, k), mix(0.4, H.elbow, k)], lean: mix(r.lean, H.lean, k), nod: H.nod, nodW: k };
+    }
+    case 'squat': {
+      const S = F.squat, kk = smooth(e / (F.ease * 1.6));
+      return { ...base, arms: [S.arm, S.arm], elbows: [S.elbow, S.elbow], thigh: mix(r.thigh, S.thigh, kk), knee: mix(r.knee, S.knee, kk), lean: mix(r.lean, S.lean, kk), nod: S.nod, nodW: kk };
+    }
+  }
+}
+
+/**
  * その時刻の目標の関節角度。
  * runPhase は走る脚の振りの位相（描画側が移動距離から進める）。
  */
@@ -335,6 +410,14 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
   let thighN: number, kneeN: number, thighF: number, kneeF: number, lean: number;
   let pitch = 0;
   let arms = armAngles(pl);
+
+  if (pl.emote) {
+    const f = emoteForm(pl.emote.kind, pl.emote.t, pl.emote.big, pl.z > 0.03);
+    const [armN, armF] = f.arms, [elbowN, elbowF] = f.elbows;
+    const out = { pitch: 0, lean: f.lean, thighN: f.thigh, kneeN: f.knee, thighF: f.thigh - 0.1, kneeF: f.knee, clasp: f.clasp, nod: f.nod, nodW: f.nodW, reach: f.reach, spread: f.spread };
+    if (pl.left) return { ...out, armN: armF, armF: armN, elbowN: elbowF, elbowF: elbowN };
+    return { ...out, armN, armF, elbowN, elbowF };
+  }
 
   if (pl.pose === 'dive') {
     // 倒れ込む → 床に伏せる → 起き上がる（記録の体勢の、立ち直る時刻まで）
@@ -451,8 +534,8 @@ export function targetJoints(pl: PlayerFrame, runPhase: number): Joints {
   const [elbowN, elbowF] = elbowAngles(pl);
   const clasp = pl.bump && (pl.pose === 'receive' || pl.pose === 'dig' || pl.pose === 'cover') ? bumpForm(pl.bump, pl.poseT, pl.poseHit ?? 0.6).clasp : 0;
   // 腕のポーズは「手前の腕＝右腕＝打つ腕」で書いてある。左利きは左右を入れ替える
-  if (pl.left) return { pitch, lean, thighN, kneeN, thighF, kneeF, armN: armF, armF: armN, elbowN: elbowF, elbowF: elbowN, clasp };
-  return { pitch, lean, thighN, kneeN, thighF, kneeF, armN, armF, elbowN, elbowF, clasp };
+  if (pl.left) return { pitch, lean, thighN, kneeN, thighF, kneeF, armN: armF, armF: armN, elbowN: elbowF, elbowF: elbowN, clasp, nod: 0, nodW: 0, reach: 1, spread: 0 };
+  return { pitch, lean, thighN, kneeN, thighF, kneeF, armN, armF, elbowN, elbowF, clasp, nod: 0, nodW: 0, reach: 1, spread: 0 };
 }
 
 /** 肘の曲げ [手前の腕, 奥の腕]。動作の腕のポーズ → 跳ぶ動き → 走り → 待機 の順に決める */
