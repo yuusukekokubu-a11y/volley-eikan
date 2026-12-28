@@ -65,9 +65,13 @@ export const BODY = {
  *   land：跳んで着地した後（スパイク・ブロック・ジャンプサーブなど）。着地の時刻から数える
  *   lunge：一歩踏み込んで手を伸ばし、崩れてボールを受けた後。触った時刻から数える
  *   dive：飛び込んで倒れた後（飛びつき・追いかけての飛びつき）。起き上がるまで。触った時刻から数える
- * 選手ごとの違い（特能など）は traits.ts の recoverFactor で掛ける
  */
 export const RECOVER = { land: 0.45, lunge: 0.5, dive: 1.2 };
+/**
+ * 立ち直る時間は、その選手のスピード（場面 recover）で少し変わる：1 −（スピード − pivot）× slope 倍（min〜max の範囲）。
+ * スピードは移動や追いかけにも効いているので、幅は小さくしてある
+ */
+export const RECOVER_SPEED = { pivot: 55, slope: 0.005, min: 0.8, max: 1.2 };
 
 // ---------------- 基本の配置（自コート基準 u=ネットからの距離, v=自分から見て左が＋） ----------------
 export const SET_TARGET = { u: 0.7, v: -0.8 };
@@ -262,6 +266,8 @@ export const JUMP_SET = {
   rate: 0.5,
   /** 恩恵：相手ブロッカーの動き出しの遅れ（秒）。高い位置から早く出る・ツーアタックも警戒させるため */
   blockDelay: 0.05,
+  /** 相手の遅れは、上げる選手のテクニック（場面 setJump）で少し変わる：1 ＋（テクニック − delayPivot）× delaySlope 倍（delayMul の範囲） */
+  delayPivot: 65, delaySlope: 0.03, delayMul: [0.4, 1.6] as [number, number],
   /** 跳び始めてからボールに触るまで（秒） */
   rise: 0.22,
   /** 跳んでいる時間（秒）。着地の後は体勢 land の立て直し */
@@ -533,6 +539,8 @@ export const LEFT_HANDED_RATE = 0.1;
 
 /** 緑（行動の傾向）の効き。5段階の対象外で、緑ごとにここで決める */
 export const STYLE = {
+  /** 二段トスの手（セッター以外が上げる時）：トスのずれの倍率 err と、反則（ダブルコンタクト・キャッチ）の倍率 fault。アンダーは反則にならない */
+  secondHand: { overhand: { err: 0.92, fault: 1.5 }, underhand: { err: 1.1, fault: 0 } },
   /** 強気サーブ／安全サーブ：ミスの率の倍率と、サーブの強さ（レシーブへの圧）の増減 */
   serveRisk: {
     aggressive: { fault: 1.5, pressure: 5 },
@@ -744,13 +752,14 @@ export const CHASE = {
 /**
  * タッチネット：体勢が崩れた時に起きやすい。
  *   block：ブロックに跳んだ1人あたりの基本の確率（着地で触る）。late：遅れて跳んだ（横に流れながら跳んだ）時の倍率
- *   blockTechSlope：ブロック能力が50より1低いごとに増える割合
+ *   pivot・slope：能力（場面 nearNet。ブロックの着地はブロック能力、ほかはテクニック）が pivot より1低いごとに slope ずつ増え、高いと減る（minK〜maxK の範囲）
  *   attack：ネット際で打った時の確率（打つ点がネットから nearU m 以内で、近いほど上がる。ダイレクトはこの倍率 direct）
  *   dig：ネット際（nearU 以内）で、踏み込んで崩れて・飛び込んで拾った時の確率
  *   set：ネット際（setNearU 以内）に返ったボールを上げる時の確率（近いほど上がる）
  */
 export const NET_TOUCH = {
-  block: 0.003, late: 3, blockTechSlope: 0.02,
+  block: 0.003, late: 3,
+  pivot: 55, slope: 0.04, minK: 0.3, maxK: 3,
   attack: 0.01, nearU: 1.0, direct: 2,
   dig: 0.08, digNearU: 1.2,
   set: 0.03, setNearU: 0.8,
@@ -765,8 +774,11 @@ export const NET_IN = {
   landU: [0.3, 1.8] as [number, number], drop: 0.45, readK: 0.6,
   servePressure: 20, spikePressure: 25, spikeReadDelay: 0.2,
 };
-/** 吸い込み：ブロックに当たったボールのうち、ブロックとネットの間に落ちる確率（遅れて跳んだブロックはこの倍率 late） */
-export const BLOCK_SUCK = { rate: 0.025, late: 2.5, landU: [0.1, 0.35] as [number, number], fall: 0.35 };
+/**
+ * 吸い込み：ブロックに当たったボールのうち、ブロックとネットの間に落ちる確率（遅れて跳んだブロックはこの倍率 late）。
+ * ブロック能力（場面 blockKill）が pivot より1低いごとに slope ずつ増え、高いと減る（minK〜maxK の範囲）
+ */
+export const BLOCK_SUCK = { rate: 0.025, late: 2.5, pivot: 55, slope: 0.04, minK: 0.3, maxK: 3, landU: [0.1, 0.35] as [number, number], fall: 0.35 };
 /**
  * ダブルコンタクト・キャッチ（トスの反則）：オーバーハンドで上げる時の基本の確率。
  *   perOffset：返球のずれ 1m ごとに増える割合、perSpin：回転・勢い（0〜1）で増える割合、

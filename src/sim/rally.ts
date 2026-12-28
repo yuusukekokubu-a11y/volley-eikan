@@ -12,11 +12,11 @@ import {
   sideSpeed, standingReachCm, type AbilityKey,
 } from './ability';
 import {
-  APPROACH, ATTACK, BLOCK, RECOVER, JUMP_SET, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
+  APPROACH, ATTACK, BLOCK, RECOVER, RECOVER_SPEED, JUMP_SET, BLOCK_BASE_V, BODY, COURT, COVER, DEFENSE_POS, DIRECT, RECORD, GENDER_WEIGHTS, HIT_U, LANE_V, LOAD,
   MAX_CONTACTS, NET_TOUCH, NET_IN, BLOCK_SUCK, HANDLING, CHASE, PASS, RECEIVE_FORMATION, SERVE, SERVE_RUN, SET, SET_TARGET, SERVE_CHOICE, STYLE, TACTIC_FIT, TIMING, TRAIT_EXTRA, BACK_ATTACK, DUMP, REBOUND, BROAD, DEFENSE_RETURN, LIBERO, DIG,
 } from './constants';
 import { Rng } from './rng';
-import { canDo, hasTrait, jumpSetAbility, recoverFactor, styleOf, traitDelta, traitExtra, type Scene } from './traits';
+import { canDo, hasTrait, jumpSetFree, styleOf, traitDelta, traitExtra, type Scene } from './traits';
 import type {
   ActionInfo, ActionType, BallKind, BallSegment, Player, PlayerPlacement, PointReason, RallyEvent,
   PostureKind, RallyInput, RallyRecord, Role, ServeType, SetType, TeamId, Vec2, Vec3,
@@ -193,7 +193,9 @@ class RallySim {
     // ラリーが終わった後に始まる予定だった移動と、その後の体勢（着地など）は記録しない
     this.events = this.events.filter(e => !((e.type === 'move' || e.type === 'posture') && e.t > r.t - 1e-9));
     this.events.sort((a, b) => a.t - b.t);
-    const speedOf = new Map([...this.court.A, ...this.court.B].map(c => [c.p.id, this.eff(c, 'speed')]));
+    // 追いかけた選手は、追いかける場面のスピード（特能 ねばり）まで出せる
+    const chased = new Set(this.events.flatMap(e => (e.type === 'action' && e.info?.chase ? [e.playerId] : [])));
+    const speedOf = new Map([...this.court.A, ...this.court.B].map(c => [c.p.id, chased.has(c.p.id) ? this.chaseSpeed(c) : this.eff(c, 'speed')]));
     this.events = capMoveSpeeds(this.events, this.placements, id => speedOf.get(id) ?? 50);
     return {
       seed: this.input.seed,
@@ -341,9 +343,20 @@ class RallySim {
     return this.readyAt.get(c.p.id) ?? -Infinity;
   }
 
-  /** 立ち直るまでの時間（選手ごとの倍率をかける。特能などの入り口は traits.ts の recoverFactor） */
+  /** 追いかける時のスピード：ふだんの走りの速さに、場面 chase の上下だけを足す */
+  private chaseSpeed(c: CourtPlayer): number {
+    return this.eff(c, 'speed') + this.ab(c, 'speed', ['chase']) - this.ab(c, 'speed');
+  }
+
+  /** タッチネットの起きやすさの倍率（場面 nearNet の能力 v から） */
+  private netTouchK(v: number): number {
+    return clamp(1 + (NET_TOUCH.pivot - v) * NET_TOUCH.slope, NET_TOUCH.minK, NET_TOUCH.maxK);
+  }
+
+  /** 立ち直るまでの時間。スピード（場面 recover）で少し変わる */
   private recoverTime(c: CourtPlayer, kind: PostureKind): number {
-    return RECOVER[kind] * recoverFactor(c.p, kind);
+    const k = 1 - (this.ab(c, 'speed', ['recover']) - RECOVER_SPEED.pivot) * RECOVER_SPEED.slope;
+    return RECOVER[kind] * clamp(k, RECOVER_SPEED.min, RECOVER_SPEED.max);
   }
 
   /**
@@ -975,7 +988,7 @@ class RallySim {
     const spin = clamp((inc.pressure / 100) * (1 - p) * PASS.spinScale + this.rng.range(0, 0.08), 0, 1);
     this.act(c, inc.tArrive, isServe ? 'receive' : 'dig', inc.land, z, { offset: round(offset), spin: round(spin) });
     // ネット際で崩れて拾うと、ネットに触れてしまうことがある（タッチネット）
-    if ((dive || lunge) && inc.land.u <= NET_TOUCH.digNearU && this.rng.chance(NET_TOUCH.dig)) {
+    if ((dive || lunge) && inc.land.u <= NET_TOUCH.digNearU && this.rng.chance(NET_TOUCH.dig * this.netTouchK(this.ab(c, 'technique', [...sc, 'nearNet'])))) {
       const up: Local = { u: clamp(inc.land.u + this.rng.range(0.5, 2), 0.3, 8), v: clamp(inc.land.v + this.rng.range(-1.5, 1.5), -4.3, 4.3) };
       this.land(this.world(team, up), inc.tArrive + 0.9, 'pass', z + 1.5);
       return this.point(opp, 'netTouch', inc.tArrive + 0.9, c.p.id);
@@ -1024,7 +1037,7 @@ class RallySim {
       const time = tC - start;
       if (time <= 0) continue;
       const d = dist(this.posAt(c, tHit), land);
-      const margin = runDist(time, this.eff(c, 'speed')) + BODY.lunge - d;
+      const margin = runDist(time, this.chaseSpeed(c)) + BODY.lunge - d;
       if (!best || margin > best.margin) best = { c, margin };
     }
     if (!best || best.margin < 0) return undefined;
@@ -1037,7 +1050,7 @@ class RallySim {
     this.posture(c, 'dive', tC);
     this.touches++;
     this.load[c.p.id] += LOAD.dig;
-    const pConnect = clamp(CHASE.connectBase + (this.skill(c, ['dig']) - 50) * CHASE.connectPerTech, CHASE.connectMin, CHASE.connectMax);
+    const pConnect = clamp(CHASE.connectBase + (this.skill(c, ['dig', 'chase']) - 50) * CHASE.connectPerTech, CHASE.connectMin, CHASE.connectMax);
     const connect = this.rng.chance(pConnect);
     // 相手コートへ返すボール（ふわっと高く、アンテナの内側を通して相手コートの中ほどへ）
     const returnOver = (from: CourtPlayer, t0: number, flight: number, pressure: number, deep: boolean): Step => {
@@ -1207,10 +1220,21 @@ class RallySim {
     if (bu.spin > SET.spinScene) ssc.push('setSpin');
     if (choice && isQuickType(choice.type)) ssc.push('setQuick');
     if (choice && choice.lane < bu.at.v - 0.5) ssc.push('setBack');
-    const tossSkill = this.skill(tosser, ssc) * (useSetter ? aptitudeFactor(tosser.p, 'S') : SET.secondarySkill);
     // リベロはフロントゾーン（アタックラインよりネット側）ではアンダーハンドで上げる
     // （オーバーハンドで上げると、味方がネットより高い位置で攻撃できないため）。アンダーハンドは少し精度が落ちる
-    const underhand = tosser.role === 'L' && bu.at.u < COURT.attackLine;
+    const liberoUnder = tosser.role === 'L' && bu.at.u < COURT.attackLine;
+    // 緑：二段オーバー派／二段アンダー派（二段トスを上げる手）
+    const hand = useSetter ? undefined : styleOf(tosser.p, 'secondHand');
+    const underhand = liberoUnder || hand === 'underhand';
+    // ジャンプトス：テクニックが基準以上のセッター（特能があれば、テクニックに関係なく）が、良い返球の時に跳んで上げる。
+    // 落下点に着いて体勢が整っている時だけ。跳んだ後は着地の体勢になり、カバーに入るのが少し遅れる
+    const tJs = bu.t - JUMP_SET.rise;
+    const mv = this.track.get(tosser.p.id);
+    const jumpSet = useSetter && !underhand && bu.offset <= JUMP_SET.maxOffset
+      && (jumpSetFree(tosser.p) || this.ab(tosser, 'technique', ['set']) >= JUMP_SET.techMin)
+      && (!mv || mv.t0 + mv.dur <= tJs + 1e-6) && this.ready(tosser) <= tJs && this.rng.chance(JUMP_SET.rate);
+    if (jumpSet) ssc.push('setJump');
+    const tossSkill = this.skill(tosser, ssc) * (useSetter ? aptitudeFactor(tosser.p, 'S') : SET.secondarySkill);
     if (underhand) {
       // 記録：上がったボールは腰の前まで落ちてきてから触る（時刻は変えず、高さだけ直す）
       const last = this.ball[this.ball.length - 1];
@@ -1222,7 +1246,7 @@ class RallySim {
       }
     }
     const errScale = SET.errBase * (1 + bu.offset * SET.errOffsetK + bu.spin * SET.errSpinK) * Math.max(0.2, SET.skillPivot - tossSkill / 100)
-      * (underhand ? LIBERO.underhandErr : 1);
+      * (liberoUnder ? LIBERO.underhandErr : hand ? STYLE.secondHand[hand].err : 1);
     const setError = Math.abs(this.rng.normal()) * errScale;
     this.touches++;
     this.load[tosser.p.id] += LOAD.set;
@@ -1241,8 +1265,9 @@ class RallySim {
     {
       const techK = clamp(1 + (50 - this.skill(tosser, ssc)) * HANDLING.techSlope, HANDLING.minK, HANDLING.maxK);
       const pHandle = underhand ? 0 : HANDLING.base * (1 + bu.offset * HANDLING.perOffset + bu.spin * HANDLING.perSpin)
-        * (useSetter ? 1 : HANDLING.secondary) * techK;
-      const pNet = NET_TOUCH.set * clamp((NET_TOUCH.setNearU - bu.at.u) / NET_TOUCH.setNearU, 0, 1);
+        * (useSetter ? 1 : HANDLING.secondary) * techK * (hand ? STYLE.secondHand[hand].fault : 1);
+      const pNet = NET_TOUCH.set * clamp((NET_TOUCH.setNearU - bu.at.u) / NET_TOUCH.setNearU, 0, 1)
+        * this.netTouchK(this.ab(tosser, 'technique', [...ssc, 'nearNet']));
       const r = this.rng.next();
       if (r < pHandle + pNet) {
         const handling = r < pHandle;
@@ -1254,14 +1279,6 @@ class RallySim {
         return this.point(opp, handling ? 'ballHandling' : 'netTouch', bu.t + 1.0, tosser.p.id);
       }
     }
-
-    // ジャンプトス：テクニックが基準以上のセッターが、良い返球の時に跳んで上げる。
-    // 落下点に着いて体勢が整っている時だけ。跳んだ後は着地の体勢になり、カバーに入るのが少し遅れる
-    const js = useSetter && !underhand ? jumpSetAbility(tosser.p) : undefined;
-    const tJs = bu.t - JUMP_SET.rise;
-    const mv = this.track.get(tosser.p.id);
-    const jumpSet = !!js && bu.offset <= JUMP_SET.maxOffset && this.ab(tosser, 'technique', ['set']) >= js.techMin
-      && (!mv || mv.t0 + mv.dur <= tJs + 1e-6) && this.ready(tosser) <= tJs && this.rng.chance(JUMP_SET.rate);
 
     const attacker = choice.c;
     const setType = choice.type;
@@ -1332,7 +1349,10 @@ class RallySim {
     const sb: SetBall = {
       team, attacker, setType, hit, tSet: bu.t, tHit, setError, secondary: !useSetter,
       tTake, jumpM, miss, contactCm: contact.cm, airPhase: contact.phase, tosser,
-      ...(jumpSet ? { blockDelay: js!.blockDelay } : {}),
+      ...(jumpSet ? {
+        blockDelay: JUMP_SET.blockDelay * clamp(1 + (this.ab(tosser, 'technique', ['set', 'setJump']) - JUMP_SET.delayPivot) * JUMP_SET.delaySlope,
+          JUMP_SET.delayMul[0], JUMP_SET.delayMul[1]),
+      } : {}),
     };
 
     // 打てないトス、または踏み切りのタイミングが大きく外れて空中で合わせられない時：跳ばずにつなぎで返す
@@ -1515,13 +1535,13 @@ class RallySim {
       let who: Blocker | undefined;
       for (const b of blockers) {
         const p = NET_TOUCH.block * (b.timing < 1 ? NET_TOUCH.late : 1)
-          * clamp(1 + (50 - this.blockSkill(b.cp, b.sc)) * NET_TOUCH.blockTechSlope, 0.3, 3);
+          * this.netTouchK(this.blockSkill(b.cp, [...b.sc, 'nearNet']));
         pBlk += p;
         // 触ったのは、一番起こしやすいブロッカー
         if (p > top) { top = p; who = b; }
       }
       const near = clamp((NET_TOUCH.nearU - sb.hit.u) / NET_TOUCH.nearU, 0, 1);
-      const pAtk = NET_TOUCH.attack * near * (sb.direct ? NET_TOUCH.direct : 1);
+      const pAtk = NET_TOUCH.attack * near * (sb.direct ? NET_TOUCH.direct : 1) * this.netTouchK(this.ab(a, 'technique', [...sc, 'nearNet']));
       const r = this.rng.next();
       if (r < pBlk + pAtk) {
         const byBlocker = r < pBlk;
@@ -1623,7 +1643,9 @@ class RallySim {
         const contact = this.world(opp, { u: 0.15, v: -sb.hit.v }, main.reachCm / 100 - 0.1);
         this.ballTo(contact, tBlock, 'spike');
         // 吸い込み：ブロックの手に当たったボールが、ブロックとネットの間に落ちる
-        if (this.rng.chance(BLOCK_SUCK.rate * (main.timing < 1 ? BLOCK_SUCK.late : 1))) {
+        // 止める上手さ（場面 blockKill のブロック能力）で起きやすさが変わる
+        const suckK = clamp(1 + (BLOCK_SUCK.pivot - this.blockSkill(main.cp, [...main.sc, 'blockKill'])) * BLOCK_SUCK.slope, BLOCK_SUCK.minK, BLOCK_SUCK.maxK);
+        if (this.rng.chance(BLOCK_SUCK.rate * (main.timing < 1 ? BLOCK_SUCK.late : 1) * suckK)) {
           info.suck = true;
           const down: Local = { u: this.rng.range(BLOCK_SUCK.landU[0], BLOCK_SUCK.landU[1]), v: clamp(-sb.hit.v, -4.4, 4.4) };
           this.land(this.world(opp, down), tBlock + BLOCK_SUCK.fall, 'deflect');

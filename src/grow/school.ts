@@ -10,7 +10,7 @@ import { pickByEase } from './traitEase';
 import { PREFECTURES, prefectureById } from './prefectures';
 import { makePlayer } from '../sim/sample';
 import { Rng } from '../sim/rng';
-import { TRAITS } from '../sim/traits';
+import { gainTrait, TRAITS } from '../sim/traits';
 import { aptitudeFactor } from '../sim/ability';
 import type { Gender, LineupSlot, Player, Role, Tactics, TeamState, TrainKey } from '../sim/types';
 
@@ -101,7 +101,7 @@ export function makeSchoolPlayers(school: { id: string; strength: number }, gend
     const blueIds = blue.map(t => t.id), redIds = red.map(t => t.id);
     for (let k = 0; k < nBlue && blueIds.length; k++) {
       const id = pickByEase(rng, blueIds)!;
-      if (!p.traits.includes(id)) p.traits.push(id);
+      gainTrait(p, id);
     }
     if (redIds.length && rng.chance(SCHOOLS.redChance)) p.traits.push(pickByEase(rng, redIds)!);
     out.push(p);

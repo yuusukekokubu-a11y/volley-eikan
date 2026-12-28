@@ -8,7 +8,7 @@ import { Rng } from '../sim/rng';
 import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
 import { gradeOf, TRAIN_KEYS } from '../sim/player';
 import { TRUST } from '../sim/constants';
-import { TRAITS } from '../sim/traits';
+import { gainTrait, hasTrait, TRAITS } from '../sim/traits';
 import { easeChance } from './traitEase';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { branchRoads, campOf, dateOf, indexOf, makeBoard, weekdayOf, type BoardDay, type Panel } from './board';
@@ -613,7 +613,7 @@ export class Season {
     const ok = !!t && this.rng.chance(Math.min(1, easeChance(t.id) * (1 + p.trust * EVENT_AMOUNTS.trainingPerTrust)));
     p.trust = Math.min(TRUST.max, p.trust + EVENT_AMOUNTS.trainingTrust);
     if (ok) {
-      p.traits.push(t.id);
+      gainTrait(p, t.id);
       addEfficiency(p, EFFICIENCY.up.normal, 1);
       this.say(fill(TRAINING_TEXT.success, { name: p.name, trait: t.name }));
     } else {
@@ -1017,7 +1017,7 @@ export class Season {
       if (!pool.length) continue;
       const t = this.rng.pick(pool);
       if (!this.rng.chance(easeChance(t.id))) continue;
-      p.traits.push(t.id);
+      gainTrait(p, t.id);
       notes.push(`合宿：${p.number}番が特能「${t.name}」を覚えた`);
       this.say(fill(TEXTS.campTrait, { name: p.name, trait: t.name }));
     }
@@ -1272,6 +1272,6 @@ function makeTrainingTrait(def: EventDef, p: Player, traitIds: string[]): Pendin
 /** その選手が覚えられる青特能（ポジションに合うもの、持っていないもの、abilities に効くもの。金・上位のサーブは除く）：合宿・特訓 */
 export function blueTraitsFor(p: Player, abilities: TrainKey[], role = bestRole(p)) {
   return Object.values(TRAITS).filter((t): t is Extract<typeof t, { kind: 'stat' }> => t.kind === 'stat' && t.color === 'blue' && !t.upgradeOf && !t.alsoUnlocks
-    && (!t.roles || t.roles.includes(role)) && !p.traits.includes(t.id) && t.effects.some(e => abilities.includes(e.ability as TrainKey)));
+    && (!t.roles || t.roles.includes(role)) && !hasTrait(p, t.id) && t.effects.some(e => abilities.includes(e.ability as TrainKey)));
 }
 

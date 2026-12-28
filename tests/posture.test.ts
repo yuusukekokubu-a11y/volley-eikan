@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RECOVER } from '../src/sim/constants';
+import { RECOVER, RECOVER_SPEED } from '../src/sim/constants';
 import { simulateRally } from '../src/sim/rally';
 import { makeTeam, rotate } from '../src/sim/sample';
 import type { Gender, RallyEvent, RallyRecord } from '../src/sim/types';
@@ -43,12 +43,15 @@ describe('体勢と立ち直り', () => {
     const bad = recs.flatMap(impossible);
     expect(bad).toEqual([]);
   });
-  it('着地・崩れたレシーブ・倒れた体勢が記録に残り、立ち直る時刻は定数どおり', () => {
+  it('着地・崩れたレシーブ・倒れた体勢が記録に残り、立ち直る時間は定数 × スピードによる幅の中', () => {
     const ps = recs.flatMap(r => r.events.filter((e): e is Ev<'posture'> => e.type === 'posture'));
     for (const k of ['land', 'lunge', 'dive'] as const) {
       const xs = ps.filter(p => p.kind === k);
       expect(xs.length).toBeGreaterThan(0);
-      for (const p of xs) expect(p.until - p.t).toBeCloseTo(RECOVER[k], 2);
+      for (const p of xs) {
+        expect(p.until - p.t).toBeGreaterThan(RECOVER[k] * RECOVER_SPEED.min - 0.01);
+        expect(p.until - p.t).toBeLessThan(RECOVER[k] * RECOVER_SPEED.max + 0.01);
+      }
     }
   });
   it('倒れた選手は、立ち直るまでスパイクの助走に入らない（トスが上がらない）', () => {

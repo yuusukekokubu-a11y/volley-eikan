@@ -11,8 +11,8 @@
 // 判断を良くする特能は「その判断の場面（serveAim / setChoice / blockRead など）で能力が上がる」形で書く。
 
 import type { AbilityKey } from './ability';
-import { JUMP_SET, TRAIT_EXTRA } from './constants';
-import type { Player, PostureKind, Role } from './types';
+import { TRAIT_EXTRA } from './constants';
+import type { Player, Role } from './types';
 
 /** 上下する値は固定の5段階（赤は同じ段階のマイナス） */
 export const TRAIT_STAGES = [1, 3, 5, 10, 15] as const;
@@ -45,6 +45,10 @@ export type Scene =
   | 'dive'           // 計算で使用（飛びつき・床すれすれ）
   | 'freeball'       // 計算で使用（チャンスボール・返球を受ける）
   | 'cover'          // 計算で使用（ブロックされたボールのフォロー）
+  | 'chase'          // 計算で使用（コートの外へ飛んだボールを追いかける）
+  // 体勢・ネット際
+  | 'recover'        // 計算で使用（着地・崩れたレシーブ・倒れた後に、体勢を立て直す）
+  | 'nearNet'        // 計算で使用（ブロックの着地、ネット際で打つ・拾う・上げる。タッチネットの起きやすさ）
   // トス
   | 'set'            // 計算で使用
   | 'setChoice'      // 計算で使用（配球の判断）
@@ -53,6 +57,7 @@ export type Scene =
   | 'setQuick'       // 計算で使用（速攻・時間差のトス）
   | 'setBack'        // 計算で使用（バックトス）
   | 'setSecondary'   // 計算で使用（セッター以外が上げる二段トス）
+  | 'setJump'        // 計算で使用（ジャンプトスで上げる）
   // 攻撃
   | 'attack'         // 計算で使用
   | 'attackBadSet'   // 計算で使用（崩れたトスを打つ）
@@ -100,6 +105,10 @@ export interface StatTrait {
   roles?: Role[];
   /** 金特の場合、元になる青特能の ID（金を取ると青は置き換わる） */
   upgradeOf?: string;
+  /** 青の上位版（◎）の場合、下の版（◯）の ID。◎を持つと◯は置き換わる */
+  over?: string;
+  /** テクニックが基準（JUMP_SET.techMin）に届かなくても、ジャンプトスができる */
+  jumpSet?: boolean;
   /** その動作も解禁する（ジャンフロ◎などの上位版は◯を持っていなくても打てる） */
   alsoUnlocks?: UnlockAction;
   /** 5段階で表せない効き（相談して決めたものだけ） */
@@ -137,6 +146,7 @@ export interface StyleAxes {
   defense: 'active' | 'passive';
   receiving: 'overhand' | 'underhand';
   setting: 'ace' | 'spread';
+  secondHand: 'overhand' | 'underhand';
 }
 export type StyleAxis = keyof StyleAxes;
 
@@ -233,6 +243,14 @@ const LIST: TraitDef[] = [
   blue('badPassSet', '乱れ玉セット', each('setBadPass', ['technique'], 10), { roles: ['S'] }),
   blue('handling', 'ハンドリング◯', each('setSpin', ['technique'], 10), { roles: ['S'] }),
 
+  blue('jumpSetOk', 'ジャンプトス◯', each('setJump', ['technique'], 5), { roles: ['S'], jumpSet: true }),
+  blue('jumpSetPro', 'ジャンプトス◎', each('setJump', ['technique'], 10), { roles: ['S'], jumpSet: true, over: 'jumpSetOk' }),
+
+  // ================= 青：体勢・ネット際 =================
+  blue('quickRecover', '立て直し◯', each('recover', ['speed'], 10)),
+  blue('netSense', 'ネット際◯', each('nearNet', ['block', 'technique'], 10)),
+  blue('tenacity', 'ねばり', each('chase', ['speed', 'technique'], 10)),
+
   // ================= 青：ミドル =================
   blue('quickHit', '速攻', each('attackQuick', ['speed', 'technique'], 5), { roles: ['MB'] }),
   blue('timeDiff', '時間差', each('attackTimeDiff', ['speed'], 10), { roles: ['MB'] }),
@@ -267,6 +285,10 @@ const LIST: TraitDef[] = [
   red('badPassBad', '乱れ玉×', each('setBadPass', ['technique'], -10), { roles: ['S'] }),
   red('handlingBad', 'ハンドリング×', each('setSpin', ['technique'], -10), { roles: ['S'] }),
 
+  red('netTouchMany', 'タッチネット多め', each('nearNet', ['block', 'technique'], -10)),
+  red('slowRecover', '起き上がりが遅い', each('recover', ['speed'], -10)),
+  red('roughSet', 'トスが雑', each('setSecondary', ['technique'], -10), { roles: ['OH', 'MB', 'OP', 'L'] }),
+
   // ================= その他 =================
   other_('brute', '力任せ', [...each('all', ['power'], 5), ...each('all', ['technique'], -5)]),
   other_('finesse', '技巧派', [...each('all', ['power'], -5), ...each('all', ['technique'], 5)]),
@@ -293,6 +315,9 @@ const LIST: TraitDef[] = [
   style('aceSetter', 'エース頼み', 'setting', 'ace', ['S']),
   style('spreadSetter', '散らし好き', 'setting', 'spread', ['S']),
 
+  style('secondOverhand', '二段オーバー派', 'secondHand', 'overhand', ['OH', 'MB', 'OP', 'L']),
+  style('secondUnderhand', '二段アンダー派', 'secondHand', 'underhand', ['OH', 'MB', 'OP', 'L']),
+
   // ================= 金（元の青から1段上。元の青と置き換わる） =================
   gold('magicBall', '魔球', 'jumpFloatPro', each('serveJumpFloat', ['technique'], 15), { alsoUnlocks: 'jumpFloat' }),
   gold('cannonServe', '大砲サーブ', 'spikeServePro', each('serveSpike', ['power'], 15), { alsoUnlocks: 'spikeServe' }),
@@ -301,6 +326,7 @@ const LIST: TraitDef[] = [
   gold('guardian', '守護神', 'digger', each('dig', ['technique'], 15)),
   gold('perfectCut', '完璧カット', 'receiveMaster', each('serveReceive', ['technique'], 15)),
   gold('commander', '司令塔', 'setEye', each('setChoice', ['technique'], 15), { roles: ['S'] }),
+  gold('airCommander', '空中司令塔', 'jumpSetPro', each('setJump', ['technique'], 15), { roles: ['S'], jumpSet: true }),
   gold('godSpeed', '神速', 'quickHit', each('attackQuick', ['speed', 'technique'], 10), { roles: ['MB'] }),
   gold('showman', '千両役者', 'clutch', each('clutch', ALL5, 10)),
   // 独自：自分が決めると、チーム全体に小さな上乗せ（数ラリーで切れる。試合の側で扱う）
@@ -309,10 +335,24 @@ const LIST: TraitDef[] = [
 
 export const TRAITS: Record<string, TraitDef> = Object.fromEntries(LIST.map(d => [d.id, d]));
 
-/** 選手が持つ特能の定義。金特を持っていれば、元の青は置き換わる（効かない） */
+/** その特能を持つと置き換わる、下の特能の ID（金 → ◎ → ◯ とたどる） */
+export function lowerTraits(id: string): string[] {
+  const d = TRAITS[id];
+  const low = d?.kind === 'stat' ? d.upgradeOf ?? d.over : undefined;
+  return low ? [low, ...lowerTraits(low)] : [];
+}
+
+/** 特能を覚える。置き換わる下の特能は外す（すでに持っている・上の特能を持っていれば何もしない） */
+export function gainTrait(p: Player, id: string): void {
+  if (hasTrait(p, id)) return;
+  const low = lowerTraits(id);
+  p.traits = [...p.traits.filter(x => !low.includes(x)), id];
+}
+
+/** 選手が持つ特能の定義。金特を持っていれば元の青は、◎を持っていれば◯は置き換わる（効かない） */
 export function traitDefs(p: Player): TraitDef[] {
   const defs = p.traits.map(id => TRAITS[id]).filter((d): d is TraitDef => !!d);
-  const replaced = new Set(defs.map(d => (d.kind === 'stat' ? d.upgradeOf : undefined)).filter(Boolean));
+  const replaced = new Set(defs.flatMap(d => (d.kind === 'stat' && (d.upgradeOf || d.over) ? lowerTraits(d.id) : [])));
   return defs.filter(d => !replaced.has(d.id));
 }
 
@@ -320,9 +360,9 @@ export function canDo(p: Player, action: UnlockAction): boolean {
   return p.traits.map(id => TRAITS[id]).some(d => !!d && ((d.kind === 'unlock' && d.unlocks === action) || (d.kind === 'stat' && d.alsoUnlocks === action)));
 }
 
-/** その特能（または、それを置き換えた金特）を持っているか */
+/** その特能（または、それを置き換えた金特・◎）を持っているか */
 export function hasTrait(p: Player, id: string): boolean {
-  return traitDefs(p).some(d => d.id === id || (d.kind === 'stat' && d.upgradeOf === id));
+  return traitDefs(p).some(d => d.id === id || lowerTraits(d.id).includes(id));
 }
 
 export function styleOf<A extends StyleAxis>(p: Player, axis: A): StyleAxes[A] | undefined {
@@ -400,7 +440,7 @@ export function defaultHolders(d: TraitDef): Role[] {
   if (has('serveReceive', 'receiveFloat', 'receiveHard', 'dig', 'digTip', 'dive', 'freeball', 'blockFollow')) return ['OH', 'L'];
   if (has('set', 'setChoice', 'setBadPass', 'setSpin', 'setQuick', 'setBack')) return ['S'];
   if (has('setSecondary')) return ['OH', 'OP', 'L'];
-  if (has('block', 'blockRead', 'blockQuick', 'blockTouch', 'blockKill', 'blockOutGuard')) return ['MB', 'OH', 'OP'];
+  if (has('block', 'blockRead', 'blockQuick', 'blockTouch', 'blockKill', 'blockOutGuard', 'nearNet')) return ['MB', 'OH', 'OP'];
   if (has('attack', 'attackBadSet', 'attackQuick', 'attackSecondary', 'attackRepeat', 'attackStraight', 'attackCross',
     'attackTimeDiff', 'blockOut', 'tip', 'direct', 'cover')) return ['OH', 'OP', 'MB'];
   return ['S', 'OH', 'MB', 'OP', 'L']; // 全般
@@ -418,19 +458,7 @@ export function traitExtra(p: Player): { fatigueMul: number; attackMissSide?: 'o
   return { fatigueMul, attackMissSide };
 }
 
-/**
- * 体勢を立て直す時間の倍率（1より小さいと早く立ち直る）。
- * 「立て直しが早い」などの特能を入れる時の入り口。今はどの特能も効かせていないので、いつも1
- */
-export function recoverFactor(_p: Player, _kind: PostureKind): number {
-  return 1;
-}
-
-/**
- * ジャンプトスができるテクニックの基準と、相手ブロッカーの動き出しの遅れ（秒）。
- * 「ジャンプトス◯」（基準に届かなくてもできる・恩恵が少し大きい）「ジャンプトス◎」（恩恵がさらに大きい）を入れる時の入り口。
- * 今はどの特能も効かせていないので、いつも定数のまま
- */
-export function jumpSetAbility(_p: Player): { techMin: number; blockDelay: number } {
-  return { techMin: JUMP_SET.techMin, blockDelay: JUMP_SET.blockDelay };
+/** テクニックが基準（JUMP_SET.techMin）に届かなくても、ジャンプトスができるか（ジャンプトス◯・◎・空中司令塔） */
+export function jumpSetFree(p: Player): boolean {
+  return traitDefs(p).some(d => d.kind === 'stat' && d.jumpSet);
 }

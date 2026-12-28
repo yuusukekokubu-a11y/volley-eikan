@@ -350,6 +350,9 @@ export const TRAIT_EASE = {
     // 青：段階1（効きがほとんど見えない）
     spikeServePro: 1, handling: 1, combo: 1, secondSet: 1, feint: 1, backSetPro: 1, underToss: 1, timeDiff: 1,
     badPassSet: 1, blockFollow: 1, tipPick: 1, direct: 1, weakSnipe: 1,
+    // 第5段階2で足した特能（測ると、どれも効きは小さい）
+    jumpSetOk: 1, jumpSetPro: 1, quickRecover: 1, netSense: 1, tenacity: 1,
+    netTouchMany: 1, slowRecover: 1, roughSet: 1,
     // 解禁：ジャンフロ◯・スパイクサーブ◯は◎・金への入り口。ほかは未測定のため既定（3）
     jumpFloat: 2, spikeServe: 2,
     // 赤：害が大きいほど付きにくい

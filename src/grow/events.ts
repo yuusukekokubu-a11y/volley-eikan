@@ -9,6 +9,7 @@
 
 import { addAbilityExp, gradeOf, TRAIN_KEYS } from '../sim/player';
 import type { Rng } from '../sim/rng';
+import { gainTrait } from '../sim/traits';
 import type { Player, Role, TrainKey } from '../sim/types';
 import type { PanelKind } from './board';
 import { EFFICIENCY, ENERGY } from './constants';
@@ -197,7 +198,7 @@ export function applyEffects(effects: Effect[], w: EventWorld, subjectId: string
           break;
         }
         case 'traitProgress': p.traitProgress[e.id] = (p.traitProgress[e.id] ?? 0) + e.delta; break;
-        case 'gainTrait': if (!p.traits.includes(e.id)) p.traits.push(e.id); break;
+        case 'gainTrait': gainTrait(p, e.id); break;
         case 'efficiency': addEfficiency(p, EFFICIENCY[e.dir][e.size], e.uses); break;
         case 'energyFull': p.energy = ENERGY.max; break;
         case 'focusExp': {
