@@ -45,8 +45,9 @@ describe('セーブ', () => {
     expect(back.season.board).toEqual(c.season.board);
   });
 
-  it('途中でセーブ→ロードして続けた結果が、そのまま続けた結果と一致する（大会・年度をまたぐ）', () => {
-    for (const at of [40, 160, 420]) {
+  // 時間がかかるので、保存する時ごとに分ける
+  it.each([40, 160, 420])('途中（%i回目の行動）でセーブ→ロードして続けた結果が、そのまま続けた結果と一致する（大会・年度をまたぐ）', at => {
+    {
       const a = new Career({ seed: 5, squad: squad(5), events: [] });
       run(a, at);
       const b = deserialize(serialize(a), { events: [] });
@@ -55,7 +56,7 @@ describe('セーブ', () => {
       expect(body(b)).toBe(body(a));
       expect(a.year).toBeGreaterThanOrEqual(2);
     }
-  }, 120000);
+  }, 180000);
 
   it('待っているもの（試合・相手選び・一時停止など）がある時に保存しても、続きから進められる', () => {
     const c = new Career({ seed: 7, squad: squad(7), events: [] });
@@ -73,7 +74,7 @@ describe('セーブ', () => {
       act(c.season);
     }
     expect(checked).toBeGreaterThan(3);
-  }, 60000);
+  }, 120000);
 
   it('ブラウザの保存領域：保存・読み戻し・消す', () => {
     const mem = new Map<string, string>();

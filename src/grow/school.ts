@@ -3,7 +3,9 @@
 // 本戦の相手（他県の代表）と練習試合の相手は、その都度作る。
 
 import { LOOK_VERSION, makeLook } from '../sim/look';
-import { SCHOOLS, SQUAD_LIMIT } from './constants';
+import { OPPONENT_TRAITS, SCHOOLS, SQUAD_LIMIT, TRAIT_EASE } from './constants';
+import { canLearn, GOLDS, LEARNABLE, rollPersonality } from './learn';
+import { schoolRank } from './reputation';
 import { bestRole } from './roster';
 import { SURNAMES } from './names';
 import { pickByEase } from './traitEase';
@@ -93,17 +95,30 @@ export function makeSchoolPlayers(school: { id: string; strength: number }, gend
     for (let k = 0; k < 20 && names.has(name); k++) name = rng.pick(SURNAMES);
     p.name = name;
     p.enrollYear = year - Math.min(2, Math.floor(rng.range(0, 3)));
-    // 特能：強い学校ほど青が多い（サーブの解禁特能は makePlayer のまま）
-    const blue = Object.values(TRAITS).filter(t => t.kind === 'stat' && t.color === 'blue' && !t.upgradeOf && !t.alsoUnlocks && (!t.roles || t.roles.includes(role)));
+    // 特能：強い学校ほど、解禁型・サーブの◎・金特を持ちやすく、青が多い
+    p.traits = [];
+    const rank = schoolRank(school.strength);
+    const tierChance = (tier: number) => tier > 0 && rng.chance(TRAIT_EASE.chance[tier - 1]);
+    for (const id of ['jumpFloat', 'spikeServe', 'backAttack', 'broad', 'dump', 'rebound'] as const) {
+      if (canLearn(p, id, role) && tierChance(OPPONENT_TRAITS[id][rank])) gainTrait(p, id);
+    }
+    for (const id of ['jumpFloatPro', 'spikeServePro']) {
+      if (canLearn(p, id, role) && tierChance(OPPONENT_TRAITS.servePro[rank])) gainTrait(p, id);
+    }
     const red = Object.values(TRAITS).filter(t => t.kind === 'stat' && t.color === 'red' && (!t.roles || t.roles.includes(role)));
     const nBlue = Math.max(0, Math.round((school.strength - SCHOOLS.traitFrom) / SCHOOLS.traitPer + rng.normal() * 0.7));
     // どの特能になるかは、取りやすさの重みで選ぶ
-    const blueIds = blue.map(t => t.id), redIds = red.map(t => t.id);
-    for (let k = 0; k < nBlue && blueIds.length; k++) {
-      const id = pickByEase(rng, blueIds)!;
-      gainTrait(p, id);
+    const redIds = red.map(t => t.id);
+    for (let k = 0; k < nBlue; k++) {
+      const ids = LEARNABLE.filter(t => t.kind === 'stat' && !t.alsoUnlocks && canLearn(p, t.id, role)).map(t => t.id);
+      if (ids.length) gainTrait(p, pickByEase(rng, ids)!);
+    }
+    // 金特：元の青を持つ選手だけ（元の青がないエースの風格は持たない）
+    for (const t of GOLDS) {
+      if (t.kind === 'stat' && t.upgradeOf && canLearn(p, t.id, role) && tierChance(OPPONENT_TRAITS.gold[rank])) gainTrait(p, t.id);
     }
     if (redIds.length && rng.chance(SCHOOLS.redChance)) p.traits.push(pickByEase(rng, redIds)!);
+    p.traits.push(...rollPersonality(rng, role));
     out.push(p);
   });
   // チームの強さ（teamStrength）が学校の強さになるように、全員の能力をそろえてずらす

@@ -19,6 +19,8 @@ import { playEmbedded } from './matchScreen';
 import { bracketSvg, BLOCK_NAMES, ownBlock, type BracketTab } from './bracket';
 import type { Tournament } from '../grow/tournament';
 import { rankName, rankOf } from '../grow/reputation';
+import { bookName, bookPrice } from '../grow/books';
+import { bestRole } from '../grow/role';
 import { PREFECTURES, prefectureById } from '../grow/prefectures';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { fill, TEXTS, type Message } from '../grow/texts';
@@ -514,7 +516,57 @@ function openPractice(id: string) {
   $('modal').classList.remove('hidden');
 }
 
-/** 買い物：機材を買う（持つと、その練習のカードが出る。体育館レベルが上がる） */
+const shopTabs = (on: 'gear' | 'books') => `<button class="tab ${on === 'gear' ? 'on' : ''}" data-st="gear">機材</button><button class="tab ${on === 'books' ? 'on' : ''}" data-st="books">本</button>`;
+function bindShopTabs() {
+  for (const b of Array.from($('pageTabs').querySelectorAll<HTMLButtonElement>('button[data-st]'))) b.onclick = () => (b.getAttribute('data-st') === 'gear' ? openShop() : openBooks());
+}
+
+/** 買い物の「本」：並んでいる本を買う。持っている本は、選手を選んで使う */
+function openBooks(page = 0) {
+  const lib = season.library;
+  const PER = 6;
+  const own = [...new Set(lib.owned)];
+  const pages = Math.max(1, Math.ceil(own.length / PER));
+  const pg = Math.min(page, pages - 1);
+  const shelf = lib.shelf.map(id => `<div class="it"><span>${bookName(id)}</span><span class="pr">${bookPrice(id).toLocaleString()}円</span><button data-book="${id}" ${season.money < bookPrice(id) ? 'disabled' : ''}>買う</button></div>`).join('');
+  const mine = own.slice(pg * PER, (pg + 1) * PER).map(id => {
+    const n = lib.owned.filter(x => x === id).length;
+    return `<div class="it"><span>${bookName(id)}</span><span class="pr">${n > 1 ? `${n}冊` : ''}</span><button data-use="${id}" ${season.bookTargets(id).length ? '' : 'disabled'}>使う</button></div>`;
+  }).join('');
+  showPage('買い物', `お金 ${season.money.toLocaleString()}円`, shopTabs('books'),
+    `<div class="shop books"><div><span class="hd">並んでいる本</span>${shelf || '<div class="it">なし</div>'}</div><div><span class="hd">持っている本</span>${mine || '<div class="it">なし</div>'}</div></div>`,
+    pages > 1 ? `<button class="pill ghost" id="bPrev" ${pg > 0 ? '' : 'disabled'}>前へ</button><button class="pill ghost" id="bNext" ${pg < pages - 1 ? '' : 'disabled'}>次へ</button>` : '');
+  bindShopTabs();
+  if (pages > 1) {
+    ($('bPrev') as HTMLButtonElement).onclick = () => openBooks(pg - 1);
+    ($('bNext') as HTMLButtonElement).onclick = () => openBooks(pg + 1);
+  }
+  for (const b of Array.from($('pageBody').querySelectorAll<HTMLButtonElement>('button[data-book]'))) {
+    b.onclick = () => { const id = b.getAttribute('data-book')!; season.buyBook(id); log.push(`本を買った：${bookName(id)}`); openBooks(pg); };
+  }
+  for (const b of Array.from($('pageBody').querySelectorAll<HTMLButtonElement>('button[data-use]'))) b.onclick = () => openBookTarget(b.getAttribute('data-use')!);
+}
+
+/** 本を使う選手を選ぶ */
+function openBookTarget(id: string, page = 0) {
+  const PER = 12;
+  const list = season.bookTargets(id);
+  const pages = Math.max(1, Math.ceil(list.length / PER));
+  $('modalBox').innerHTML = `<div class="who">${bookName(id)}</div>
+    <div class="choices bookTo">${list.slice(page * PER, (page + 1) * PER).map(p => `<button data-to="${p.id}">${p.number} ${p.name}<br><small>${gradeOf(p, season.year)}年・${ROLE_NAME[bestRole(p)]}</small></button>`).join('')}</div>
+    <div class="choices">${pages > 1 ? `<button id="toPrev" class="off" ${page > 0 ? '' : 'disabled'}>前へ</button><button id="toNext" class="off" ${page < pages - 1 ? '' : 'disabled'}>次へ</button>` : ''}<button id="close" class="off">やめる</button></div>`;
+  $('modal').classList.remove('hidden');
+  for (const b of Array.from($('modalBox').querySelectorAll<HTMLButtonElement>('button[data-to]'))) {
+    b.onclick = () => { const m = season.useBook(id, b.getAttribute('data-to')!); log.push(m.text); render(); showMessages([m], () => openBooks()); };
+  }
+  if (pages > 1) {
+    ($('toPrev') as HTMLButtonElement).onclick = () => openBookTarget(id, page - 1);
+    ($('toNext') as HTMLButtonElement).onclick = () => openBookTarget(id, page + 1);
+  }
+  ($('close') as HTMLButtonElement).onclick = () => $('modal').classList.add('hidden');
+}
+
+/** 買い物の「機材」：機材を買う（持つと、その練習のカードが出る。体育館レベルが上がる） */
 function openShop() {
   const draw = () => {
     // 能力ごとに1行 × 下位・上位の2列
@@ -527,8 +579,9 @@ function openShop() {
       return `<div class="it"><span>${e.name}</span><span class="pr">${price.toLocaleString()}円</span>${owned ? '<span class="own">持っている</span>'
         : `<button data-buy="${e.id}" ${season.money < price ? 'disabled' : ''}>買う</button>`}</div>`;
     };
-    showPage('買い物', `お金 ${season.money.toLocaleString()}円・体育館 Lv${season.gym}`, '',
+    showPage('買い物', `お金 ${season.money.toLocaleString()}円・体育館 Lv${season.gym}`, shopTabs('gear'),
       `<div class="shop"><span></span><span class="hd">下位の機材</span><span class="hd">上位の機材</span>${keys.map(k => `<span class="ab">${ABILITY_NAME[k]}</span>${cell(k, 'basic')}${cell(k, 'advanced')}`).join('')}</div>`, '');
+    bindShopTabs();
     for (const b of Array.from($('pageBody').querySelectorAll<HTMLButtonElement>('button[data-buy]'))) {
       b.onclick = () => { season.buy(b.getAttribute('data-buy')!); log.push(`機材を買った：${PRACTICE[b.getAttribute('data-buy')!].name}`); draw(); };
     }

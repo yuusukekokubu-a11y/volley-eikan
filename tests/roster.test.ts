@@ -11,6 +11,7 @@ import { enroll, graduate, measure } from '../src/grow/roster';
 import { gradeOf } from '../src/sim/player';
 import { Rng } from '../src/sim/rng';
 import { TRAITS } from '../src/sim/traits';
+import { PERSONALITIES } from '../src/grow/learn';
 import type { Squad } from '../src/sim/types';
 
 const startSquad = (seed = 1): Squad => {
@@ -57,7 +58,7 @@ describe('新入生', () => {
     expect(enroll(sq, 2, 'male', rng)[0].number).toBe(2);
   });
 
-  it('能力の平均は35前後。特能はたまに青か赤を1つだけ（サーブの解禁・金・緑は持たない）', () => {
+  it('能力の平均は35前後。特能はたまに青か赤を1つだけ（サーブの解禁・◎・金は持たない）。個性は別に決まる', () => {
     const rng = new Rng(5);
     const sq: Squad = { players: [], captainId: null };
     for (let y = 1; y <= 80; y++) enroll(sq, y, 'male', rng);
@@ -65,12 +66,15 @@ describe('新入生', () => {
     const avg = ps.reduce((a, p) => a + (p.jump + p.power + p.speed + p.technique + p.block + p.stamina) / 6, 0) / ps.length;
     expect(avg).toBeGreaterThan(33);
     expect(avg).toBeLessThan(42);
-    const withTrait = ps.filter(p => p.traits.length > 0);
+    const personality = new Set(PERSONALITIES.flat());
+    const skills = (p: typeof ps[number]) => p.traits.filter(t => !personality.has(t));
+    const withTrait = ps.filter(p => skills(p).length > 0);
     expect(withTrait.length).toBeGreaterThan(ps.length * 0.1);
     expect(withTrait.length).toBeLessThan(ps.length * 0.35);
     for (const p of ps) {
-      expect(p.traits.length).toBeLessThanOrEqual(1);
-      for (const t of p.traits) expect(['blue', 'red']).toContain((TRAITS[t] as { color?: string }).color);
+      expect(skills(p).length).toBeLessThanOrEqual(1);
+      for (const [a, b] of PERSONALITIES) expect(p.traits.includes(a) && p.traits.includes(b)).toBe(false);
+      for (const t of skills(p)) expect(['blue', 'red']).toContain((TRAITS[t] as { color?: string }).color);
     }
   });
 });

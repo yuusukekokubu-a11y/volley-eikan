@@ -8,6 +8,8 @@ import { makePlayer, ROLE_BONUS } from '../sim/sample';
 import { TRAITS } from '../sim/traits';
 import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
 import { SURNAMES } from './names';
+import { rollPersonality } from './learn';
+import { bestRole } from './role';
 import { pickByEase } from './traitEase';
 import { makeLook } from '../sim/look';
 
@@ -30,7 +32,7 @@ export interface Graduate {
 
 const KEYS: TrainKey[] = ['jump', 'power', 'speed', 'technique', 'block', 'stamina'];
 
-export const bestRole = (p: Player): Role => (Object.entries(p.aptitude) as [Role, number][]).sort((a, b) => b[1] - a[1])[0][0];
+export { bestRole };
 
 /** 卒業：3年生が部員から外れ、卒業生の名簿の行を返す */
 export function graduate(squad: Squad, year: number): Graduate[] {
@@ -48,10 +50,10 @@ export function graduate(squad: Squad, year: number): Graduate[] {
   return out;
 }
 
-/** 新入生が特能を持って入ってくる時の候補（青・赤の能力系。サーブの解禁・金・緑は持たない） */
+/** 新入生が特能を持って入ってくる時の候補（青・赤の能力系。サーブの解禁・◎・金は持たない。緑などの個性は別に決める：rollPersonality） */
 function traitPool(color: 'blue' | 'red', role: Role): string[] {
   return Object.values(TRAITS)
-    .filter(t => t.kind === 'stat' && t.color === color && !t.alsoUnlocks && !t.upgradeOf && (!t.roles || t.roles.includes(role)))
+    .filter(t => t.kind === 'stat' && t.color === color && !t.over && !t.upgradeOf && (!t.roles || t.roles.includes(role)))
     .map(t => t.id);
 }
 
@@ -99,6 +101,7 @@ export function makeNewcomer(rng: Rng, squad: Squad, year: number, gender: Gende
       if (id) p.traits.push(id);
     }
   }
+  p.traits.push(...rollPersonality(rng, role));
   return p;
 }
 

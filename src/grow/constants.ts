@@ -1,5 +1,7 @@
 // 育成（双六）の数値。仕様の「案」や数値は試作で調整する前提なので、ここにまとめる。
 
+import type { FeatCounts, FeatKey } from '../sim/feats';
+import type { Role, TrainKey } from '../sim/types';
 import type { PanelKind } from './board';
 
 /** 1年は4月1日から3月31日まで（1マス＝1日） */
@@ -332,7 +334,7 @@ export const EVENT_AMOUNTS = {
 /**
  * 特能の取りやすさ（traitEase.ts）。chance：段階1〜5の確率（覚える機会が来た時に覚えられる確率）。
  * tier：特能ごとの段階。青は測った効き方が大きいほど、赤は害が大きいほど取りにくい（付きにくい）。金特はいつも5。
- * 一覧にないもの（緑・解禁型の一部・技巧派・力任せ・サボり屋）は defaultTier
+ * 一覧にないものは defaultTier
  */
 export const TRAIT_EASE = {
   chance: [0.6, 0.4, 0.25, 0.12, 0.05],
@@ -343,7 +345,7 @@ export const TRAIT_EASE = {
     // 青：段階4
     jumpFloatPro: 4, digger: 4, crossHit: 4, quickHit: 4,
     // 青：段階3
-    allOut: 3, command: 3, softReceive: 3, straightHit: 3, reaction: 3, defenseCore: 3, oneTouch: 3,
+    command: 3, softReceive: 3, straightHit: 3, reaction: 3, defenseCore: 3, oneTouch: 3,
     pinchServer: 3, serveStreak: 3, killBlock: 3,
     // 青：段階2
     shakeOk: 2, tossMaster: 2, blockOutHit: 2, receiveMaster: 2, secondHit: 2, pancake: 2, setEye: 2, courseRead: 2,
@@ -353,13 +355,140 @@ export const TRAIT_EASE = {
     // 第5段階2で足した特能（測ると、どれも効きは小さい）
     jumpSetOk: 1, jumpSetPro: 1, quickRecover: 1, netSense: 1, tenacity: 1,
     netTouchMany: 1, slowRecover: 1, roughSet: 1,
-    // 解禁：ジャンフロ◯・スパイクサーブ◯は◎・金への入り口。ほかは未測定のため既定（3）
+    // 解禁：ジャンフロ◯・スパイクサーブ◯は◎・金への入り口
     jumpFloat: 2, spikeServe: 2,
+    // バックアタック・ツーアタックは、覚えると得点率が少し下がる（男女の平均で −0.8点・−0.4点）。ブロード +0.3点、リバウンド +0.8点
+    backAttack: 1, dump: 1, broad: 2, rebound: 3,
+    // 個性（入学時に決まる）：緑は4。効きの大きいものと、技巧派・力任せ・全力・サボり屋は5
+    aggressiveServe: 4, safeServe: 4, shortServe: 4, longServe: 4, personServe: 4, seamServe: 4, straightPref: 4, crossPref: 4,
+    hardHitter: 4, softHitter: 4, commitBlock: 4, readBlock: 4, overhandPass: 4, underhandPass: 4, aceSetter: 4, spreadSetter: 4,
+    secondOverhand: 4, secondUnderhand: 4, activeDefense: 5, passiveDefense: 5, finesse: 5, brute: 5, slacker: 5,
     // 赤：害が大きいほど付きにくい
     backSetBad: 1, handlingBad: 1, badSetBad: 1, badPassBad: 1, feintObvious: 1, blockOutWeak: 1,
     suckedIn: 2, setTell: 2, serveMiss: 2, repeatBad: 2, hardBad: 2, moody: 2,
     serveTossBad: 3, serveReceiveBad: 3, shakeWeak: 3,
     receiveBad: 4, fastSetBad: 4,
+    allOut: 5,
     pressureWeak: 5, netMany: 5, outMany: 5,
   } as Record<string, number>,
+};
+
+// ---------------- 特能の覚え方（spec.md「特能の覚え方」） ----------------
+
+/** 解禁型の特能が、合宿でどの能力の練習の候補になるか */
+export const UNLOCK_ABILITY: Record<string, TrainKey> = {
+  jumpFloat: 'technique', dump: 'technique', rebound: 'technique', spikeServe: 'power', backAttack: 'jump', broad: 'speed',
+};
+
+/**
+ * 活躍の条件。need：1試合でこの数以上。none：1本もない。roles：試合で主についた位置。
+ * teamBlock：チームのブロック得点。share：a が b のこの割合以上。win：勝った試合
+ */
+export interface FeatRule {
+  need: FeatCounts;
+  none?: FeatKey[];
+  roles?: Role[];
+  teamBlock?: number;
+  share?: { a: FeatKey; b: FeatKey; min: number };
+  win?: boolean;
+}
+
+/** 試合の活躍 → 覚える特能（青・解禁型）。1試合に rolls 個だけ選んで判定する。5〜15%くらいで起きる本数（scripts/feat-check.ts で測る） */
+export const FEAT_ROLLS = 1;
+export const FEATS: Record<string, FeatRule> = {
+  // サーブ
+  jumpFloat: { need: { aceFloat: 1 } },
+  spikeServe: { need: { pts: 12 } },
+  jumpFloatPro: { need: { aceJumpFloat: 2 } },
+  spikeServePro: { need: { aceSpike: 1 } },
+  weakSnipe: { need: { ace: 2 } },
+  serveStreak: { need: { serveRun: 5 } },
+  pinchServer: { need: { subServeRun: 3 } },
+  // 攻撃
+  straightHit: { need: { straight: 6 } },
+  crossHit: { need: { cross: 6 } },
+  feint: { need: { tip: 2 } },
+  blockOutHit: { need: { blockOut: 2 } },
+  secondHit: { need: { second: 2 } },
+  direct: { need: { direct: 1 } },
+  quickHit: { need: { quick: 7 } },
+  timeDiff: { need: { timeDiff: 3 } },
+  backAttack: { need: { high: 6 } },
+  broad: { need: { kills: 10 } },
+  dump: { need: { kills: 1 }, roles: ['S'] },
+  rebound: { need: { recycled: 1 } },
+  // ブロック
+  killBlock: { need: { block: 4 } },
+  reaction: { need: { blockFast: 3 } },
+  courseRead: { need: { block: 3 }, roles: ['OH', 'OP'] },
+  oneTouch: { need: { oneTouch: 4 } },
+  blockFollow: { need: { cover: 2 } },
+  command: { need: {}, teamBlock: 12, roles: ['MB'] },
+  netSense: { need: { block: 3 }, none: ['netTouch'] },
+  // レシーブ
+  receiveMaster: { need: { recvA: 10 } },
+  shakeOk: { need: { recvAJumpFloat: 4 } },
+  softReceive: { need: { recvSoft: 7 } },
+  digger: { need: { digHard: 10 } },
+  tipPick: { need: { digTip: 6 } },
+  pancake: { need: { digDive: 5 } },
+  tenacity: { need: { chase: 1 } },
+  quickRecover: { need: { diveScore: 1 } },
+  defenseCore: { need: { digA: 8 } },
+  underToss: { need: { secondAssist: 2 }, roles: ['L'] },
+  // トス
+  secondSet: { need: { secondAssist: 2 } },
+  tossMaster: { need: { assist: 35 } },
+  combo: { need: { assistQuick: 12 } },
+  setEye: { need: { assist: 20 }, share: { a: 'assistFree', b: 'assist', min: 0.8 } },
+  backSetPro: { need: { assistBack: 9 } },
+  badPassSet: { need: { assistBad: 4 } },
+  handling: { need: { assistSpin: 7 } },
+  jumpSetOk: { need: { assistGood: 28 } },
+  jumpSetPro: { need: { assistJump: 9 } },
+  // 全般
+  clutch: { need: { clutchPts: 5 } },
+  stable: { need: { pts: 8 }, none: ['errors'] },
+};
+
+/** 本戦の活躍 → 覚える金特（元の青を持つ選手。青より条件はゆるい）。当てはまる選手全員を、段階5の確率で判定する */
+export const GOLD_FEATS: Record<string, FeatRule> = {
+  magicBall: { need: { aceJumpFloat: 1 } },
+  cannonServe: { need: { aceSpike: 1 } },
+  ironWall: { need: { block: 3 } },
+  readAll: { need: { block: 2 } },
+  guardian: { need: { digHard: 7 } },
+  perfectCut: { need: { recvA: 8 } },
+  commander: { need: { assist: 30 } },
+  airCommander: { need: { assistJump: 7 } },
+  godSpeed: { need: { quick: 5 } },
+  showman: { need: { clutchPts: 3 } },
+  aceAura: { need: { pts: 15 }, win: true },
+};
+
+/** 特能の本。買い物に並ぶ数・入れ替わる勝ち数・値段（段階1〜5）、金特の本。OBがくれる確率 */
+export const BOOKS = {
+  perWins: 5, shelf: 3,
+  price: [20000, 30000, 50000, 80000, 120000],
+  goldChance: 0.05, goldPrice: 300000,
+  ob: { blue: 0.12, gold: 0.05 },
+  /** 元の青がない金特の本を使える位置 */
+  auraRoles: ['OH', 'OP'] as Role[],
+};
+
+/** 個性（入学時に決まる）：緑の組のほかに、対になっているもの */
+export const PERSONALITY_PAIRS: [string, string][] = [['finesse', 'brute'], ['allOut', 'slacker']];
+
+/** 相手校の選手が持つ特能：学校の評判の段階（弱小 … 超名門）ごとの、取りやすさの段階（0＝持たない） */
+export const OPPONENT_TRAITS = {
+  jumpFloat: [4, 3, 2, 2, 1, 1],
+  spikeServe: [5, 4, 3, 3, 2, 2],
+  backAttack: [5, 4, 3, 2, 1, 1],
+  broad: [5, 4, 4, 3, 2, 2],
+  dump: [5, 4, 3, 3, 2, 2],
+  rebound: [5, 5, 4, 4, 3, 3],
+  /** サーブの◎（◯を持つ選手） */
+  servePro: [0, 0, 5, 5, 4, 3],
+  /** 金特（元の青を持つ選手） */
+  gold: [0, 0, 0, 0, 5, 4],
 };

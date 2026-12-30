@@ -4,6 +4,7 @@
 import { ENERGY, REPUTATION, SCHOOLS } from './constants';
 import { closeReputation, expireSkills, rankOf, type OwnedSkill, type Reputation } from './reputation';
 import { makePrefecture, type School } from './school';
+import { emptyLibrary, type Library } from './books';
 import { Rng } from '../sim/rng';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { fill, TEXTS, type Message } from './texts';
@@ -37,6 +38,7 @@ export interface CareerData {
   season: SeasonData;
   school: SchoolInfo;
   staff: Staff;
+  library: Library;
 }
 
 export class Career {
@@ -60,6 +62,8 @@ export class Career {
   readonly school: SchoolInfo;
   /** マネージャー（3年で入れ替わる） */
   readonly staff: Staff;
+  /** 特能の本（持っている本と、買い物に並ぶ本） */
+  readonly library: Library = emptyLibrary();
   private o: CareerOptions;
 
   constructor(o: CareerOptions) {
@@ -74,7 +78,7 @@ export class Career {
     for (const enrollYear of [-1, 0]) {
       this.staff.managers.push(newManager(mrng, enrollYear, [...o.squad.players.map(p => p.name), ...this.staff.managers.map(m => m.name)]));
     }
-    this.season = new Season({ seed: this.seedOf(1), squad: o.squad, year: 1, gender: this.gender, events: o.events, onPractice: o.onPractice, schools: this.schools, reputation: this.reputation, managerSkills: this.managerSkills, school: this.school, staff: this.staff });
+    this.season = new Season({ seed: this.seedOf(1), squad: o.squad, year: 1, gender: this.gender, events: o.events, onPractice: o.onPractice, schools: this.schools, reputation: this.reputation, managerSkills: this.managerSkills, school: this.school, staff: this.staff, library: this.library });
   }
 
   get year(): number {
@@ -106,7 +110,7 @@ export class Career {
       seed: this.seedOf(year), squad: s.squad, year, gender: this.gender,
       policy: s.policy as TeamPolicy, money: s.money + REPUTATION.budget[rankOf(this.reputation.points)], equipment: s.equipment, flags: s.flags,
       events: this.o.events, onPractice: this.o.onPractice, schools: this.schools,
-      reputation: this.reputation, managerSkills: this.managerSkills, obs: this.graduates, school: this.school, staff: this.staff, matchPlan: s.matchPlan,
+      reputation: this.reputation, managerSkills: this.managerSkills, obs: this.graduates, school: this.school, staff: this.staff, library: this.library, matchPlan: s.matchPlan,
     });
     return this.season;
   }
@@ -136,7 +140,7 @@ export class Career {
     return {
       seed: this.seed, gender: this.gender, graduates: this.graduates, schools: this.schools, history: this.history,
       reputation: this.reputation, managerSkills: this.managerSkills, expired: this.expired, expiredMessages: this.expiredMessages,
-      season: this.season.toData(), school: this.school, staff: this.staff,
+      season: this.season.toData(), school: this.school, staff: this.staff, library: this.library,
     };
   }
 
@@ -147,9 +151,9 @@ export class Career {
       o: { seed: d.seed, squad: d.season.squad, gender: d.gender, ...o },
       seed: d.seed, gender: d.gender, graduates: d.graduates, schools: d.schools, history: d.history,
       reputation: d.reputation, managerSkills: d.managerSkills, expired: d.expired, expiredMessages: d.expiredMessages,
-      school: d.school, staff: d.staff,
+      school: d.school, staff: d.staff, library: d.library,
     });
-    c.season = Season.fromData(d.season, { schools: c.schools, reputation: c.reputation, managerSkills: c.managerSkills, obs: c.graduates, school: c.school, staff: c.staff, ...o });
+    c.season = Season.fromData(d.season, { schools: c.schools, reputation: c.reputation, managerSkills: c.managerSkills, obs: c.graduates, school: c.school, staff: c.staff, library: c.library, ...o });
     return c;
   }
 

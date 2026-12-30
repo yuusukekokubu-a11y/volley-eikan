@@ -2,6 +2,7 @@
 // 得点・サーブ権・ローテーション・セットの終わり、停止（定期・連続失点）、タイムアウト、選手交代、疲れを扱う。
 // 停止・タイムアウト・交代は自チーム（A）だけ。相手チーム（B）の采配は未決事項。
 
+import { FeatCounter } from './feats';
 import { ACE_AURA, FATIGUE, MATCH } from './constants';
 import { coachDecide } from './coach';
 import { aceOf, MANAGER_SKILLS, timeoutChoices, type ManagerSkill } from './manager';
@@ -94,6 +95,8 @@ export class SetGame {
   played: Record<string, Role> = {};
   /** このセットの得点（スパイク・ブロック・サービスエース）。通算成績用 */
   scored: Record<string, { kills: number; blockPoints: number; aces: number }> = {};
+  /** このセットの活躍（特能を覚えるきっかけ） */
+  readonly feats = new FeatCounter();
   readonly managerSkills: string[];
   readonly coachOn: boolean;
   /** 直前のラリーの後に起きた出来事（相手の交代・方針の変更など）。next() のたびに作り直す */
@@ -165,6 +168,7 @@ export class SetGame {
     };
     const rec = simulateRally(input);
     this.rallies++;
+    this.feats.add(rec, Math.max(this.score.A, this.score.B) >= (this.finalSet ? 10 : 20), input.context.subbedIn);
     this.apply(rec);
     let stop: StopInfo | null = null;
     if (!this.over) {

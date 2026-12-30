@@ -3,7 +3,7 @@ import { simulateRally } from '../src/sim/rally';
 import { makeTeam, rotate } from '../src/sim/sample';
 import { gainTrait, hasTrait, traitDefs } from '../src/sim/traits';
 import type { RallyRecord, Role, TeamState } from '../src/sim/types';
-import { blueTraitsFor } from '../src/grow/season';
+import { learnPool } from '../src/grow/learn';
 
 const edit = (t: TeamState, id: string | null, roles: Role[], tech?: number): TeamState => {
   const f = (p: TeamState['rotation'][0]['player'], r: Role) => (roles.includes(r) ? { ...p, ...(tech ? { technique: tech } : {}), traits: id ? [...p.traits, id] : p.traits } : p);
@@ -31,7 +31,7 @@ describe('新しい特能', () => {
     expect(p.traits).toEqual(['jumpSetPro']);
     gainTrait(p, 'jumpSetOk');
     expect(p.traits).toEqual(['jumpSetPro']);
-    expect(blueTraitsFor(p, ['technique'], 'S').some(t => t.id === 'jumpSetOk')).toBe(false);
+    expect(learnPool(p, ['technique'], 'S').some(t => t.id === 'jumpSetOk')).toBe(false);
     const q = { ...p, traits: ['jumpSetOk', 'jumpSetPro', 'airCommander'] };
     expect(traitDefs(q).map(d => d.id)).toEqual(['airCommander']);
     expect(hasTrait(q, 'jumpSetOk')).toBe(true);

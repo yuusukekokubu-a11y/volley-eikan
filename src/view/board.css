@@ -284,6 +284,9 @@ button:disabled { cursor: default; }
 .shop .it .pr { color: var(--wb-sub); }
 .shop .it button { margin-left: auto; min-height: 36px; padding: 0 14px; border-radius: 18px; border: none; background: var(--wb-ink); color: #fff; font-family: var(--maru); font-weight: 700; }
 .shop .it .own { margin-left: auto; color: var(--wb-green); font-weight: 700; }
+.shop.books { grid-template-columns: 1fr 1fr; gap: 4px 20px; align-items: start; }
+.shop .it button:disabled { opacity: 0.35; }
+#modalBox .choices.bookTo { justify-content: flex-start; }
 .shop .hd { font-family: var(--hand); color: var(--wb-sub); font-size: 13px; }
 /* 卒業生 */
 .grads { width: 100%; border-collapse: collapse; font-family: var(--maru); font-size: 13px; }

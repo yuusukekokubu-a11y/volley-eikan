@@ -205,8 +205,8 @@ const LIST: TraitDef[] = [
   // ================= 青：サーブ =================
   blue('weakSnipe', '弱点狙撃', each('serveAim', ['technique'], 10)),
   blue('pinchServer', 'ピンチサーバー', each('pinchServe', SERVERS, 5)),
-  blue('jumpFloatPro', 'ジャンフロ◎', each('serveJumpFloat', ['technique'], 10), { alsoUnlocks: 'jumpFloat' }),
-  blue('spikeServePro', 'スパイクサーブ◎', each('serveSpike', ['power'], 10), { alsoUnlocks: 'spikeServe' }),
+  blue('jumpFloatPro', 'ジャンフロ◎', each('serveJumpFloat', ['technique'], 10), { alsoUnlocks: 'jumpFloat', over: 'jumpFloat' }),
+  blue('spikeServePro', 'スパイクサーブ◎', each('serveSpike', ['power'], 10), { alsoUnlocks: 'spikeServe', over: 'spikeServe' }),
   blue('serveStreak', '連続サーブ', each('serveStreak', SERVERS, 5)),
 
   // ================= 青：攻撃 =================

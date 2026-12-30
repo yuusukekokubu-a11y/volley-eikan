@@ -18,12 +18,14 @@ export function rankOf(points: number): number {
 
 export const rankName = (points: number): string => REPUTATION.ranks[rankOf(points)];
 
-/** 相手校の評判（強さから） */
-export function schoolRankName(strength: number): string {
+/** 相手校の評判の段階の番号（強さから。0＝弱小 … 5＝超名門） */
+export function schoolRank(strength: number): number {
   let r = 0;
   REPUTATION.schoolAt.forEach((v, i) => { if (strength >= v) r = i; });
-  return REPUTATION.ranks[r];
+  return r;
 }
+
+export const schoolRankName = (strength: number): string => REPUTATION.ranks[schoolRank(strength)];
 
 export function addReputation(rep: Reputation, delta: number) {
   rep.points = Math.max(0, Math.min(REPUTATION.max, rep.points + delta));

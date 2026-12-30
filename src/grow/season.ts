@@ -8,12 +8,15 @@ import { Rng } from '../sim/rng';
 import type { Gender, Player, Role, Squad, TrainKey } from '../sim/types';
 import { gradeOf, TRAIN_KEYS } from '../sim/player';
 import { TRUST } from '../sim/constants';
-import { gainTrait, hasTrait, TRAITS } from '../sim/traits';
+import { gainTrait, TRAITS } from '../sim/traits';
 import { easeChance } from './traitEase';
+import { canUseBook, learnPool } from './learn';
+import { learnFromMatch, learnGold } from './feats';
+import { bookName, bookPrice, countWin, emptyLibrary, randomBook, randomGoldBook, type Library } from './books';
 import { MANAGER_SKILLS } from '../sim/manager';
 import { branchRoads, campOf, dateOf, indexOf, makeBoard, weekdayOf, type BoardDay, type Panel } from './board';
 import { drawCard, PRACTICE, type Card, type PracticeDef, type TeamPolicy } from './cards';
-import { CAMP, DAYS_IN_YEAR, ENERGY, FIXED_EVENTS, HAND, MONEY, PRACTICE_MATCH, SATURDAY, SCHOOLS, TOURNAMENTS, REPUTATION, REST_TRUST, EVENT_AMOUNTS, EFFICIENCY, YELLOW_BONUS, type TournamentDef } from './constants';
+import { BOOKS, CAMP, DAYS_IN_YEAR, ENERGY, FIXED_EVENTS, HAND, MONEY, PRACTICE_MATCH, SATURDAY, SCHOOLS, TOURNAMENTS, REPUTATION, REST_TRUST, EVENT_AMOUNTS, EFFICIENCY, YELLOW_BONUS, type TournamentDef } from './constants';
 import { autoLineup, autoRegister, checkRegistration, makeNationals, makePrefecture, makeSchoolPlayers, randomTactics, teamStrength, type School } from './school';
 import { Tournament, type BoutSim, type Entry, type TournamentData } from './tournament';
 import { applyMatchExp, outcomeOf, runMatch, setCount, type MatchOutcome } from './matchplay';
@@ -23,7 +26,7 @@ import { SURNAMES } from './names';
 import { fill, TEXTS, type Message } from './texts';
 import { addEfficiency, applyPractice, dailyCondition, EQUIPMENT, gymLevel } from './practice';
 import { TRAINING_TEXT } from './panelEvents';
-import { bestRole, enroll, graduate, measure, type Graduate } from './roster';
+import { enroll, graduate, measure, type Graduate } from './roster';
 import { LOOK_VERSION } from '../sim/look';
 import { buildLineup, DEFAULT_TACTICS, type Lineup, type MatchPlan } from './lineup';
 import { EVENTS, pickEvent, pickSome, resolveEvent, type EventDef, type EventWorld, type PendingEvent } from './events';
@@ -58,6 +61,8 @@ export interface SeasonOptions {
   school?: SchoolInfo;
   /** マネージャー（育成全体で持つ） */
   staff?: Staff;
+  /** 特能の本（育成全体で持つ） */
+  library?: Library;
   /** 試合前の設定（前の年度から引き継ぐ） */
   matchPlan?: MatchPlan;
 }
@@ -244,6 +249,7 @@ export interface SeasonLinks {
   obs: Graduate[];
   school: SchoolInfo;
   staff: Staff;
+  library: Library;
   events?: EventDef[];
   onPractice?: PracticeHook;
 }
@@ -319,6 +325,8 @@ export class Season {
   /** 自分の学校の名前と県・マネージャー（育成全体と共有） */
   readonly school: SchoolInfo;
   readonly staff: Staff;
+  /** 特能の本：持っている本と、買い物に並ぶ本（育成全体と共有） */
+  readonly library: Library;
   /** 予定している練習試合（1つまで） */
   scheduledMatch: ScheduledMatch | null = null;
   /** 申し込みカードを使って、相手を選ぶのを待っている3校 */
@@ -339,6 +347,7 @@ export class Season {
     this.obs = o.obs ?? [];
     this.school = o.school ?? { name: '自校', prefectureId: 'tokyo' };
     this.staff = o.staff ?? { managers: [] };
+    this.library = o.library ?? emptyLibrary();
     if (o.matchPlan) this.matchPlan = o.matchPlan;
     this.money = o.money ?? REPUTATION.budget[rankOf(this.reputation.points)];
     this.equipment = [...(o.equipment ?? [])];
@@ -594,11 +603,11 @@ export class Season {
     return this.pending;
   }
 
-  /** 特訓の2段目：選んだ選手が挑戦する特能の候補（その選手のポジションに合う青特能から、まだ持っていないもの3つ） */
+  /** 特訓の2段目：選んだ選手が挑戦する特能の候補（その選手のポジションに合う青特能と解禁型から、まだ持っていないもの3つ） */
   private trainingStep2(ev: PendingEvent, index: number): PendingEvent | null {
     const p = this.squad.players.find(x => x.id === ev.groupIds?.[index]);
     if (!p) return null;
-    const pool = blueTraitsFor(p, [...TRAIN_KEYS]);
+    const pool = learnPool(p, TRAIN_KEYS);
     const ids = pool.map(t => t.id);
     const picks: string[] = [];
     while (picks.length < EVENT_AMOUNTS.trainingTraits && ids.length) picks.push(ids.splice(Math.floor(this.rng.next() * ids.length), 1)[0]);
@@ -859,7 +868,7 @@ export class Season {
    * 監督特能の獲得の機会（確率は獲得の場と評判で決まる）。文章はこくぶさん作（texts.ts）。
    * 研修会・OBは覚えなくても文章が出る。他校の監督・大会の実績は覚えた時だけ
    */
-  private trySkill(source: SkillSource, notes: string[], ctx: { school?: string; cup?: string } = {}) {
+  private trySkill(source: SkillSource, notes: string[], ctx: { school?: string; cup?: string } = {}): Graduate | undefined {
     let ob: Graduate | undefined;
     if (source === 'seminar') this.say(TEXTS.seminarIntro, 'manager');
     if (source === 'ob') {
@@ -870,7 +879,7 @@ export class Season {
     if (!id) {
       if (source === 'seminar') this.say(TEXTS.seminarNone);
       if (source === 'ob' && ob) this.say(fill(TEXTS.obNoneLine, { name: ob.name }));
-      return;
+      return ob;
     }
     const skill = MANAGER_SKILLS[id].name;
     // 覚えるきっかけの文章
@@ -881,13 +890,55 @@ export class Season {
       this.skillOffer = { id, source };
       notes.push(`${SOURCE_NAME[source]}：監督特能「${skill}」`);
       this.say(fill(TEXTS.skillFull, { skill }));
-      return;
+      return ob;
     }
     notes.push(`${SOURCE_NAME[source]}：監督特能「${skill}」を${result === 'refresh' ? '磨き直した' : '覚えた'}`);
     if (result === 'refresh') this.say(fill(TEXTS.skillRefresh, { skill }));
     else if (source === 'seminar') this.say(fill(TEXTS.seminarGot, { skill }));
     else if (source === 'cup') this.say(fill(TEXTS.cupGot, { skill, cup: ctx.cup ?? '大会' }));
     else this.say(fill(TEXTS.skillGot, { skill }));
+    return ob;
+  }
+
+  // ---------------- 特能の本 ----------------
+
+  /** 来てくれたOBが、まれに本をくれる（多くて1冊。金特の本を先に判定する） */
+  private obBook(ob: Graduate | undefined, notes: string[]) {
+    if (!ob) return;
+    const r = this.rng.next();
+    const gold = r < BOOKS.ob.gold;
+    if (!gold && r >= BOOKS.ob.gold + BOOKS.ob.blue) return;
+    const id = gold ? randomGoldBook(this.rng) : randomBook(this.rng);
+    this.library.owned.push(id);
+    this.say(fill(gold ? TEXTS.obGoldBook : TEXTS.obBook, { name: ob.name }));
+    this.say(bookName(id));
+    notes.push(bookName(id));
+  }
+
+  /** 並んでいる本を買う */
+  buyBook(id: string) {
+    const i = this.library.shelf.indexOf(id);
+    if (i < 0) throw new Error('その本は並んでいません');
+    if (this.money < bookPrice(id)) throw new Error('お金が足りません');
+    this.money -= bookPrice(id);
+    this.library.shelf.splice(i, 1);
+    this.library.owned.push(id);
+  }
+
+  /** その本を使える選手 */
+  bookTargets(id: string): Player[] {
+    return this.active().filter(p => canUseBook(p, id));
+  }
+
+  /** 本を使う：選んだ選手が必ず覚える。本はなくなる */
+  useBook(id: string, playerId: string): Message {
+    const i = this.library.owned.indexOf(id);
+    if (i < 0) throw new Error('その本は持っていません');
+    const p = this.bookTargets(id).find(x => x.id === playerId);
+    if (!p) throw new Error('その選手には使えません');
+    this.library.owned.splice(i, 1);
+    gainTrait(p, id);
+    return { text: fill(TEXTS.bookTrait, { name: p.name, trait: TRAITS[id].name }) };
   }
 
   /** 3つ持っている時：replaceId を手放して覚える（null なら見送る） */
@@ -918,6 +969,12 @@ export class Season {
     const notes: string[] = [];
     applyMatchExp(this.active(), o, registered);
     notes.push(`${pm.title}：${pm.opponent.name}に${setCount(o.sets, false)}で${o.win ? '勝ち' : '負け'}`);
+    // 活躍した選手が特能を覚えることがある。本戦では金特も
+    for (const x of learnFromMatch(this.rng, this.active(), o.lines, o.win)) this.say(fill(TEXTS.matchTrait, { name: x.player.name, trait: TRAITS[x.traitId].name }));
+    if (pm.tournamentId && TOURNAMENTS[pm.tournamentId].kind === 'national') {
+      for (const x of learnGold(this.rng, this.active(), o.lines, o.win)) this.say(fill(TEXTS.nationalTrait, { name: x.player.name, trait: TRAITS[x.traitId].name }));
+    }
+    if (o.win) countWin(this.library, this.rng);
     if (pm.kind === 'practice') {
       if (o.win) notes.push(`報奨 ${this.rewardWin('practice').toLocaleString()}円`);
       if (o.win && pm.level !== 'below') this.gainRep(REPUTATION.gain.practiceWin, notes);
@@ -1012,8 +1069,7 @@ export class Season {
     if (!players.length) return;
     for (let i = 0; i < CAMP.traitRolls; i++) {
       const p = this.rng.pick(players);
-      const role = bestRole(p);
-      const pool = blueTraitsFor(p, practice.abilities, role);
+      const pool = learnPool(p, practice.abilities);
       if (!pool.length) continue;
       const t = this.rng.pick(pool);
       if (!this.rng.chance(easeChance(t.id))) continue;
@@ -1044,7 +1100,7 @@ export class Season {
       case 'ob':
         notes.push(panel.kind === 'seminar' ? '研修会パネル' : 'OBパネル');
         if (panel.kind === 'ob' && !this.obs.length) return null;
-        this.trySkill(panel.kind, notes);
+        this.obBook(this.trySkill(panel.kind, notes), notes);
         return null;
       case 'branch':
         // 分岐パネルにちょうど止まった：その先が分かれ、通る道を選ぶ（通り過ぎた時は分かれない）
@@ -1211,7 +1267,7 @@ export class Season {
       qualified: d.qualified, tournamentDay: d.tournamentDay, pendingMatch: d.pendingMatch, repGained: d.repGained,
       skillOffer: d.skillOffer, scheduledMatch: d.scheduledMatch, matchChoices: d.matchChoices, matchInvite: d.matchInvite,
       cardEff: d.cardEff ?? null, matchPlan: d.matchPlan ?? { lineup: null, tactics: { ...DEFAULT_TACTICS } }, regLock: d.regLock ?? null, lookVersion: d.lookVersion ?? 1, effOf: (p: Player) => s.cardEff?.[p.id] ?? 1,
-      schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs, school: links.school, staff: links.staff,
+      schools: links.schools, reputation: links.reputation, managerSkills: links.managerSkills, obs: links.obs, school: links.school, staff: links.staff, library: links.library,
     });
     // 前の形のセーブ：前から2本の道が見えていた日は、通っている道（まだなら上の道）の1本にする
     for (const day of s.board) if (day.lanes.length > 1) day.lanes = [day.lanes[Math.min(d.lane, day.lanes.length - 1)]];
@@ -1269,9 +1325,4 @@ function makeTrainingTrait(def: EventDef, p: Player, traitIds: string[]): Pendin
   };
 }
 
-/** その選手が覚えられる青特能（ポジションに合うもの、持っていないもの、abilities に効くもの。金・上位のサーブは除く）：合宿・特訓 */
-export function blueTraitsFor(p: Player, abilities: TrainKey[], role = bestRole(p)) {
-  return Object.values(TRAITS).filter((t): t is Extract<typeof t, { kind: 'stat' }> => t.kind === 'stat' && t.color === 'blue' && !t.upgradeOf && !t.alsoUnlocks
-    && (!t.roles || t.roles.includes(role)) && !hasTrait(p, t.id) && t.effects.some(e => abilities.includes(e.ability as TrainKey)));
-}
 

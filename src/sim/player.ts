@@ -1,5 +1,6 @@
 // 選手のデータを扱う関数（学年、信頼度の上乗せ、経験による能力・適性の伸び、試合の後の更新）。描画は知らない。
 
+import type { FeatCounts } from './feats';
 import { ABILITY, APTITUDE, HEIGHT_GROWTH, LEFT_HANDED_RATE, LOOKS, TRUST } from './constants';
 import type { Rng } from './rng';
 import type { AptStage, CareerStats, Gender, Hand, Looks, Player, Role, TrainKey } from './types';
@@ -43,6 +44,8 @@ export interface MatchLine {
   kills: number;
   blockPoints: number;
   aces: number;
+  /** 特能を覚えるきっかけになる活躍の数 */
+  feats?: FeatCounts;
 }
 
 /** 試合の後に、出た選手の通算成績・信頼度・適性の経験を更新する */

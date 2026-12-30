@@ -7,6 +7,7 @@ import { FATIGUE, MATCH } from './constants';
 import { COACH } from './constants';
 import { MANAGER_MAX } from './manager';
 import { OWN, SetGame } from './match';
+import { addFeats } from './feats';
 import type { MatchLine } from './player';
 import { Rng } from './rng';
 import type { Gender, LineupSlot, Player, Tactics, TeamId, TeamState, Role } from './types';
@@ -188,6 +189,7 @@ export class Match {
       l.sets++;
       l.roles[role] = (l.roles[role] ?? 0) + 1;
       const sc = g.scored[id];
+      if (g.feats.counts[id]) l.feats = addFeats(l.feats ?? {}, g.feats.counts[id]);
       if (sc) { l.kills += sc.kills; l.blockPoints += sc.blockPoints; l.aces += sc.aces; }
     }
     // 疲れは持ち越し、セットの間に少し回復する

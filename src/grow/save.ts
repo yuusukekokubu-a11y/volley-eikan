@@ -2,13 +2,14 @@
 // 枠は1つ。行動のたびに自動で保存する（やり直しはできない形）。書き出し・読み込みで端末の間を移せる。
 // 形に版の番号を付け、古い版のセーブは migrate で今の形に直してから読む。
 
+import { emptyLibrary } from './books';
 import { Career, type CareerData } from './career';
 import { makeLook } from '../sim/look';
 import type { EventDef } from './events';
 import type { PracticeHook } from './season';
 
 /** セーブの形の版。形を変えたら上げ、MIGRATIONS に直し方を足す */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const SAVE_KEY = 'volley-eikan-save';
 
 export interface SaveFile {
@@ -36,6 +37,8 @@ export const MIGRATIONS: Record<number, (d: SaveFile) => SaveFile> = {
     for (const p of d.career.season.squad.players) if (!p.look) p.look = makeLook(p.id, gender, 1);
     return { ...d, version: 4 };
   },
+  // 版4 → 5：特能の本（持っている本・買い物に並ぶ本・勝った数）を足す
+  4: d => ({ ...d, version: 5, career: { ...d.career, library: emptyLibrary() } }),
 };
 
 /** 文字列にする */
