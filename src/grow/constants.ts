@@ -356,8 +356,8 @@ export const TRAIT_EASE = {
     // 解禁：ジャンフロ◯・スパイクサーブ◯は◎・金への入り口。ほかは未測定のため既定（3）
     jumpFloat: 2, spikeServe: 2,
     // 赤：害が大きいほど付きにくい
-    backSetBad: 1, handlingBad: 1, badSetBad: 1, badPassBad: 1, suckedIn: 1, feintObvious: 1, blockOutWeak: 1,
-    setTell: 2, serveMiss: 2, repeatBad: 2, hardBad: 2, moody: 2,
+    backSetBad: 1, handlingBad: 1, badSetBad: 1, badPassBad: 1, feintObvious: 1, blockOutWeak: 1,
+    suckedIn: 2, setTell: 2, serveMiss: 2, repeatBad: 2, hardBad: 2, moody: 2,
     serveTossBad: 3, serveReceiveBad: 3, shakeWeak: 3,
     receiveBad: 4, fastSetBad: 4,
     pressureWeak: 5, netMany: 5, outMany: 5,
