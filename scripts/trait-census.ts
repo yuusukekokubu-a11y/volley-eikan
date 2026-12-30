@@ -161,7 +161,7 @@ const pct = (a: number, b: number) => (b ? `${(100 * a / b).toFixed(1)}%` : '－
 const share = (hs: Holder[], d: TraitDef) => { const ok = hs.filter(h => rolesOk(d, h.role)); return pct(ok.filter(h => h.traits.includes(d.id)).length, ok.length); };
 const count = (hs: Holder[], c: string) => hs.reduce((n, h) => n + h.traits.filter(id => TRAITS[id] && colorOf(TRAITS[id]) === c).length, 0) / Math.max(1, hs.length);
 
-console.log(`== ${GENDER === 'male' ? '男子' : '女子'}（${SEEDS}チーム × ${YEARS}年。3年間いた卒業生 ${G.length}人、県内の相手 ${P.length}人、本戦の相手 ${N.length}人）`);
+console.log(`== ${GENDER === 'male' ? '男子' : '女子'}（${data.teams}チーム × ${YEARS}年。3年間いた卒業生 ${G.length}人、県内の相手 ${P.length}人、本戦の相手 ${N.length}人）`);
 for (const [name, hs] of [['卒業生', G], ['県内の相手', P], ['本戦の相手', N]] as const) {
   console.log(`${name}：1人あたり ${['青', '赤', '解禁', '緑', '金', '他'].map(c => `${c} ${count(hs, c).toFixed(2)}個`).join('　')}`);
 }
