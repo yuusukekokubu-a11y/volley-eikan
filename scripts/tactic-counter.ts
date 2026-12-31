@@ -1,6 +1,6 @@
 // 作戦の確認用：相手に合わせて方針を変えることが得になるか（spec.md「作戦の目標」）。
 // 相手の攻撃の偏りごとに、こちら（A）の方針を変えて得点率を比べる。こちらのチームの型（どの方針が合うか）も変える。
-//   npx tsx scripts/tactic-counter.ts [male|female] [1回のラリー数] [K]
+//   npx tsx scripts/tactic-counter.ts [male|female] [1回のラリー数] [K] [部分：0〜3（こちらの型）・setter・receive。分けて並べて回す時]
 
 import { simulateRally } from '../src/sim/rally';
 import { makeTeam, rotate } from '../src/sim/sample';
@@ -9,6 +9,7 @@ import type { BlockTactic, Gender, Player, ReceiveTactic, Role, TeamState } from
 const g: Gender = process.argv[2] === 'female' ? 'female' : 'male';
 const N = Number(process.argv[3] || 3000);
 const K = Number(process.argv[4] || 3);
+const PART = process.argv[5];
 
 type Mod = (t: TeamState) => TeamState;
 const players = (f: (p: Player, role: Role) => Player, roles?: Role[]): Mod => t => ({
@@ -75,7 +76,7 @@ const d = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}`;
 
 console.log(`== ${g === 'male' ? '男子' : '女子'}（${N}ラリー×${K}組。こちらの得点率。基準はスプレッド・後ろ寄り）`);
 console.log('\n[ブロック] こちらの型 × 相手の偏り：スプレッド／バンチ／デディケート（スプレッドとの差）');
-for (const own of OWN) {
+for (const own of OWN.filter((_, i) => !PART || PART === String(i))) {
   for (const opp of OPP.filter(o => !o.counter.receive)) {
     const sp = avg(off => rate(own.mod, opp.mod, 'spread', 'back', off));
     const bu = avg(off => rate(own.mod, opp.mod, 'bunch', 'back', off));
@@ -87,7 +88,7 @@ for (const own of OWN) {
 console.log('\n[セッターの上手さ] 相手のセッターが普通／うまい時の、対策の効き（スプレッドとの差）');
 const setTech = (v: number): Mod => players(p => ({ ...p, technique: v }), ['S']);
 const goodSetter: Mod = both(setTech(80), give(['setEye'], ['S']));
-for (const opp of OPP.filter(o => o.counter.block)) {
+if (!PART || PART === 'setter') for (const opp of OPP.filter(o => o.counter.block)) {
   for (const [label, sm] of [['普通のセッター（テクニック50）', setTech(50)], ['うまいセッター（テクニック80・配球眼）', goodSetter]] as [string, Mod][]) {
     const m = both(opp.mod, sm);
     const sp = avg(off => rate(OWN[0].mod, m, 'spread', 'back', off));
@@ -97,7 +98,7 @@ for (const opp of OPP.filter(o => o.counter.block)) {
 }
 
 console.log('\n[レシーブ] 相手の偏り：後ろ寄り／前寄り（後ろ寄りとの差）');
-for (const opp of OPP) {
+if (!PART || PART === 'receive') for (const opp of OPP) {
   const back = avg(off => rate(OWN[0].mod, opp.mod, 'spread', 'back', off));
   const front = avg(off => rate(OWN[0].mod, opp.mod, 'spread', 'front', off));
   console.log(`${opp.name}：${pct(back)}／前寄り ${d(front - back)}`);
