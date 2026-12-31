@@ -3,6 +3,7 @@
 // 自チーム：入学から卒業まで3年間いた選手の、卒業した時の特能。相手校：県内31校と本戦の31校の登録選手。
 // お金の使い方：both＝年の始めに機材、残りで本（既定）／gear＝機材がそろうまで本を買わない／book＝本を先に買う
 //   npx tsx scripts/trait-census.ts [種の数] [年数] [male|female] [both|gear|book] [始めの種] [書き出すファイル]
+//   環境変数 SQUADS=1 を付けると、各年の春高予選の前（10月の終わり）の部員も書き出す（team-balance.ts で使う）
 //   分けて並べて回し、合わせる時：npx tsx scripts/trait-census.ts 0 [年数] [male|female] merge ファイル…
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { makeNationals, makeSchoolPlayers, type School } from '../src/grow/schoo
 import { autoCard, finishStep, useQuickBouts } from '../src/grow/season';
 import { Rng } from '../src/sim/rng';
 import { TRAITS, type TraitDef } from '../src/sim/traits';
-import type { Gender, Role, Squad, TrainKey } from '../src/sim/types';
+import type { Gender, Player, Role, Squad, TrainKey } from '../src/sim/types';
 
 useQuickBouts();
 const SEEDS = Number(process.argv[2] || 30);
@@ -41,8 +42,8 @@ const rolesOk = (d: TraitDef, r: Role) => !d.roles || d.roles.includes(r);
 
 // ---- 自チーム ----
 interface YearMoney { income: number; gear: number; books: number; shown: number; unusable: number; bought: number; missed: number; ob: number; wins: number; matches: number }
-interface Data { teams: number; grads: Holder[]; pref: Holder[]; nat: Holder[]; route: Record<string, number>; gains: Record<string, Record<string, number>>; trained: number; money: YearMoney[] }
-const data: Data = { teams: 0, grads: [], pref: [], nat: [], route: {}, gains: {}, trained: 0, money: Array.from({ length: YEARS }, () => ({ income: 0, gear: 0, books: 0, shown: 0, unusable: 0, bought: 0, missed: 0, ob: 0, wins: 0, matches: 0 })) };
+interface Data { teams: number; grads: Holder[]; pref: Holder[]; nat: Holder[]; route: Record<string, number>; gains: Record<string, Record<string, number>>; trained: number; money: YearMoney[]; squads: { seed: number; year: number; rep: number; players: Player[] }[] }
+const data: Data = { squads: [], teams: 0, grads: [], pref: [], nat: [], route: {}, gains: {}, trained: 0, money: Array.from({ length: YEARS }, () => ({ income: 0, gear: 0, books: 0, shown: 0, unusable: 0, bought: 0, missed: 0, ob: 0, wins: 0, matches: 0 })) };
 
 function runTeam(seed: number) {
   data.teams++;
@@ -114,9 +115,13 @@ function runTeam(seed: number) {
         scan(special ? '特訓' : 'イベント');
       }
     };
-    let guard = 0;
+    let guard = 0, saved = !process.env.SQUADS;
     const wins0 = lib.wins;
     while (!s.over && guard++ < 1000) {
+      if (!saved && s.date.month >= 10 && (s.date.month > 10 || s.date.day >= 26)) {
+        saved = true;
+        data.squads.push({ seed, year: y + 1, rep: s.reputation.points, players: JSON.parse(JSON.stringify(s.squad.players.filter(p => !p.retired))) });
+      }
       if (s.practiceOpen) for (const p of s.squad.players) if (!p.retired && p.practice.focus === 'auto') s.setPractice(p.id, { focus: FOCUS[p.practice.position] });
       finishStep(s, s.useCard(autoCard(s)));
       scan('合宿');
